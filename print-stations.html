@@ -61,6 +61,21 @@
       border-radius: 8px;
     }
 
+    .qr-barcode {
+      display: block;
+      max-width: 100%;
+      height: 96px;
+      margin-top: 4px;
+    }
+
+    .qr-barcode-label {
+      font-size: 0.7rem;
+      font-family: 'Consolas', 'Courier New', monospace;
+      letter-spacing: 1.5px;
+      color: #475569;
+      margin-top: -10px;
+    }
+
     .qr-app-name {
       font-size: 0.78rem;
       font-weight: 700;
@@ -163,6 +178,81 @@
 
   const container = document.getElementById('qr-container');
 
+  // ── Code 128 (subset B) 1D barcode ──
+  // Module widths per symbol value, each symbol is 6 alternating bar/space runs
+  // (starting and ending with a bar), the last entry is the 13-module stop pattern.
+  const CODE128_PATTERNS = [
+    '212222', '222122', '222221', '121223', '121322', '131222', '122213', '122312', '132212', '221213',
+    '221312', '231212', '112232', '122132', '122231', '113222', '123122', '123221', '223211', '221132',
+    '221231', '213212', '223112', '312131', '311222', '321122', '321221', '312212', '322112', '322211',
+    '212123', '212321', '232121', '111323', '131123', '131321', '112313', '132113', '132311', '211313',
+    '231113', '231311', '112133', '112331', '132131', '113123', '113321', '133121', '313121', '211331',
+    '231131', '213113', '213311', '213131', '311123', '311321', '331121', '312113', '312311', '332111',
+    '314111', '221411', '431111', '111224', '111422', '121124', '121421', '141122', '141221', '112214',
+    '112412', '122114', '122411', '142112', '142211', '241211', '221114', '413111', '241112', '134111',
+    '111242', '121142', '121241', '114212', '124112', '124211', '411212', '421112', '421211', '212141',
+    '214121', '412121', '111143', '111341', '131141', '114113', '114311', '411113', '411311', '113141',
+    '114131', '311141', '411131', '211412', '211214', '211232', '2331112'
+  ];
+
+  // Returns the bar/space module widths for the given text encoded as Code 128B
+  function code128Widths(text) {
+    const START_B = 104, STOP = 106;
+    const values = [START_B];
+    for (const ch of text) {
+      const code = ch.charCodeAt(0);
+      if (code < 32 || code > 126) continue; // subset B range only
+      values.push(code - 32);
+    }
+
+    // Check symbol: start value + sum(value * weight), modulo 103
+    let sum = START_B;
+    for (let i = 1; i < values.length; i++) sum += values[i] * i;
+    values.push(sum % 103);
+    values.push(STOP);
+
+    const widths = [];
+    for (const v of values) {
+      for (const w of CODE128_PATTERNS[v]) widths.push(Number(w));
+    }
+    return widths;
+  }
+
+  // Appends the human-readable 1D barcode (plus its text) to a page element
+  function appendBarcode(page, value) {
+    const widths = code128Widths(value);
+    const quiet = 10;   // minimum quiet zone, in modules, per ISO/IEC 15417
+    const module = 3;   // px per module — integer so bars stay sharp on screen
+    const barHeight = 96;
+    const total = widths.reduce((a, b) => a + b, 0) + quiet * 2;
+    const symbolWidth = total * module;
+
+    let x = quiet;
+    let bars = '';
+    widths.forEach((w, i) => {
+      if (i % 2 === 0) bars += `<rect x="${x}" y="0" width="${w}" height="${barHeight}"/>`;
+      x += w;
+    });
+
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'qr-barcode');
+    svg.setAttribute('width', symbolWidth);
+    svg.setAttribute('height', barHeight);
+    svg.setAttribute('viewBox', `0 0 ${total} ${barHeight}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', `Barcode ${value}`);
+    svg.innerHTML =
+      `<rect x="0" y="0" width="${total}" height="${barHeight}" fill="#ffffff"/>` +
+      `<g fill="#000000">${bars}</g>`;
+    page.appendChild(svg);
+
+    const label = document.createElement('div');
+    label.className = 'qr-barcode-label';
+    label.textContent = value;
+    page.appendChild(label);
+  }
+
   // Generate station pages
   for (const st of stationsData) {
     const page = document.createElement('div');
@@ -172,6 +262,9 @@
     const img = document.createElement('img');
     img.alt = `QR Code for ${st.label}`;
     page.appendChild(img);
+
+    // 1D barcode (Code 128B) carrying the same value as the QR code
+    appendBarcode(page, `STATION:${st.num}`);
 
     // App name
     const appName = document.createElement('div');
@@ -246,6 +339,9 @@
   const manualImg = document.createElement('img');
   manualImg.alt = 'Manual Scan QR Code';
   manualPage.appendChild(manualImg);
+
+  // 1D barcode (Code 128B) carrying the same value as the QR code
+  appendBarcode(manualPage, 'MANUALSCAN');
 
   const manualAppName = document.createElement('div');
   manualAppName.className = 'qr-app-name';
