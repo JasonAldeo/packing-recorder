@@ -24,7 +24,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ─── QR Codes ──────────────────────────────────────────────────────────────
   generateManualQR:      ()                         => ipcRenderer.invoke('generate-manual-qr'),
   generateStationQR:     (stationId)                => ipcRenderer.invoke('generate-station-qr', stationId),
-  openPrintStations:     (stationsData)             => ipcRenderer.invoke('open-print-stations', stationsData),
+  openPrintStations:     (stationsData, multiStation)  => ipcRenderer.invoke('open-print-stations', stationsData, multiStation),
   printToPdf:            ()                          => ipcRenderer.send('print-to-pdf'),
 
   // ─── Multi-window ──────────────────────────────────────────────────────────

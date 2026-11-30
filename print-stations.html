@@ -178,6 +178,10 @@
 
   const container = document.getElementById('qr-container');
 
+  // Multi-station mode flag: the Manual Scan page needs different instructions when
+  // there is only one station (no station QR to arm first). Defaults to multi-station.
+  const multiStation = params.get('multi') !== '0';
+
   // ── Code 128 (subset B) 1D barcode ──
   // Module widths per symbol value, each symbol is 6 alternating bar/space runs
   // (starting and ending with a bar), the last entry is the 13-module stop pattern.
@@ -365,9 +369,15 @@
   manualEn.innerHTML = `
     <div class="qr-lang-label">English</div>
     <p>
+      ${multiStation ? `
       <strong>First</strong>, scan your station QR code to activate that station.<br>
       <strong>Then</strong> scan this QR code to start a <strong>manual recording</strong> on that station.<br>
-      Scan the station QR code again to stop the recording.
+      Scan the station QR code again to stop the recording.` : `
+      Scan this QR code to start a <strong>manual recording</strong>.<br>
+      Scan this QR code again to <strong>stop</strong> the recording.<br>
+      <br>
+      Use this for recordings that have no shipping barcode.<br>
+      No station QR code is needed — the station is always ready.`}
     </p>
   `;
 
@@ -376,9 +386,15 @@
   manualId.innerHTML = `
     <div class="qr-lang-label">Bahasa Indonesia</div>
     <p>
+      ${multiStation ? `
       <strong>Pertama</strong>, scan kode QR stasiun Anda untuk mengaktifkan stasiun.<br>
       <strong>Kemudian</strong> scan kode QR ini untuk memulai <strong>rekaman manual</strong> di stasiun tersebut.<br>
-      Scan kode QR stasiun lagi untuk menghentikan rekaman.
+      Scan kode QR stasiun lagi untuk menghentikan rekaman.` : `
+      Scan kode QR ini untuk memulai <strong>rekaman manual</strong>.<br>
+      Scan kode QR ini lagi untuk <strong>menghentikan</strong> rekaman.<br>
+      <br>
+      Gunakan ini untuk rekaman tanpa barcode pengiriman.<br>
+      Tidak perlu scan kode QR stasiun — stasiun selalu siap.`}
     </p>
   `;
 

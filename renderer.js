@@ -2824,7 +2824,8 @@ if (printStationQrBtn) {
       const label = (labelInput && labelInput.value.trim()) || `Station ${i}`;
       stationsData.push({ id: sid, label, num: i });
     }
-    await window.electronAPI.openPrintStations(stationsData);
+    const multiStationOn = multiStationToggle ? multiStationToggle.checked : (appSettings.multiStation || false);
+    await window.electronAPI.openPrintStations(stationsData, multiStationOn);
   });
 }
 
@@ -3110,7 +3111,8 @@ if (window.electronAPI.onUpdateError) {
 // ─── QR Code (manual) ─────────────────────────────────────────────────────────
 if (printQrBtn) {
   printQrBtn.addEventListener('click', async () => {
-    await window.electronAPI.openPrintStations([]);
+    const multiStationOn = multiStationToggle ? multiStationToggle.checked : (appSettings.multiStation || false);
+    await window.electronAPI.openPrintStations([], multiStationOn);
   });
 }
 

@@ -1157,7 +1157,7 @@ ipcMain.handle('generate-station-qr', async (event, stationId) => {
 });
 
 // Open the station QR print page
-ipcMain.handle('open-print-stations', (event, stationsData) => {
+ipcMain.handle('open-print-stations', (event, stationsData, multiStation) => {
   // Hidden window renders print-stations.html, generates QR codes, then exports to PDF
   const win = new BrowserWindow({
     width: 800,
@@ -1171,7 +1171,12 @@ ipcMain.handle('open-print-stations', (event, stationsData) => {
       devTools: false
     }
   });
-  win.loadFile('print-stations.html', { query: { data: JSON.stringify(stationsData) } });
+  win.loadFile('print-stations.html', {
+    query: {
+      data: JSON.stringify(stationsData),
+      multi: multiStation ? '1' : '0'
+    }
+  });
 
   // Renderer sends 'print-to-pdf' once all QR data URLs are set
   const onPrintToPdf = async (e) => {

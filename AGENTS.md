@@ -36,11 +36,27 @@ git push origin v2.1.0
 
 The workflow will:
 1. Run `npm version <tag> --no-git-tag-version` to sync `package.json` version with the tag
-2. Build the Windows installer with `electron-builder -p never`
+2. Build the **NSIS installer only** with `electron-builder --win nsis --x64 -p never` (the `appx`/MSIX target is deliberately skipped — it is built locally, see below)
 3. Upload `dist/PackingRecorder-Setup.exe` + `dist/latest.yml` to a GitHub Release
 4. POST the new version to the Railway license server via `POST /set-version` (notifies the website)
 
 **Do not manually bump `package.json` version before tagging** — the CI does it automatically from the tag name.
+
+## release.py (local tag push / MSIX build)
+
+`release.py` wraps the tag push and the local MSIX build:
+
+```
+python release.py            # interactive menu
+python release.py 2          # or --tag   → create + push a version tag only
+python release.py 1          # or --both  → build MSIX locally, then tag
+python release.py 3          # or --msix  → build MSIX locally only
+python release.py --tag --version v6.3.2
+```
+
+- With no `--version`, the patch is auto-incremented from the latest git tag.
+- Preflight requires `main`, a clean **tracked** tree, and `HEAD == origin/main`. Untracked files are ignored (only reported). `--force` skips the checks.
+- The MSIX (`dist/Packing Recorder <ver>.appx`) is a purely local artifact: CI does not build it and does not attach it to the GitHub Release. Upload it manually if it must be published.
 
 ### Required secrets
 | Secret | Where set | Purpose |
@@ -95,9 +111,10 @@ Do not remove `i18n.js` or `print-stations.html` — both are required at runtim
 
 ## Print QR codes
 
-- **Station QR codes + Manual Scan QR:** both use `print-stations.html` opened via `window.electronAPI.openPrintStations(stationsData)`.
+- **Station QR codes + Manual Scan QR:** both use `print-stations.html` opened via `window.electronAPI.openPrintStations(stationsData, multiStation)`. The `multiStation` flag is forwarded by the main process as the `multi=1|0` query param.
 - Passing an **empty array** (`[]`) to `openPrintStations` opens only the Manual Scan page.
 - `print-stations.html` always appends the Manual Scan page at the end regardless of the stations array.
+- The Manual Scan instructions are **mode-dependent**: with multi-station on they say "first scan your station QR to activate it"; with multi-station off they say to just scan the manual code to start/stop (single-station mode needs no station QR — `routeBarcode` sends `MANUALSCAN` straight to `station1`).
 - Each page also renders a **Code 128B 1D barcode** directly below the QR code (`appendBarcode()` / `code128Widths()` in `print-stations.html`), encoding the identical value (`STATION:X` / `MANUALSCAN`) so 1D laser scanners and phone cameras work too. It is drawn inline as SVG — no extra dependency and no IPC call; the pattern table and checksum follow ISO/IEC 15417 (quiet zone ≥ 10 modules).
 - Barcode sizing matters: it renders at **3 px per module** (462 px / 122 mm wide, 96 px / 25 mm tall, 0.79 mm module) because thinner modules read fine on paper but fail when scanned **off the screen** by a camera. Keep the integer module width if you restyle it.
 - The old inline print approach (`window.print()` from renderer) has been removed.

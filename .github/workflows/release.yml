@@ -30,20 +30,18 @@ jobs:
           $version = "${{ github.ref_name }}" -replace '^v', ''
           npm version $version --no-git-tag-version
 
-      - name: Build Windows installer + MSIX (unsigned)
-        run: npm run dist -- -p never
+      - name: Build Windows installer (NSIS, unsigned)
+        # MSIX/appx is built locally with release.py — CI ships the installer only
+        run: node node_modules/electron-builder/cli.js --win nsis --x64 -p never
 
-      - name: Locate build artifacts
-        id: artifacts
+      - name: Verify installer exists
         shell: pwsh
         run: |
-          $exe  = "dist/PackingRecorder-Setup.exe"
-          $appx = Get-ChildItem dist -Filter "*.appx" | Select-Object -First 1 -ExpandProperty FullName
-          echo "exe=$exe"          >> $env:GITHUB_OUTPUT
-          echo "appx=$appx"        >> $env:GITHUB_OUTPUT
-          echo "Found appx: $appx"
+          $exe = "dist/PackingRecorder-Setup.exe"
+          if (-not (Test-Path $exe)) { throw "Installer not found: $exe" }
+          Get-Item $exe | Select-Object Name, Length
 
-      - name: Create GitHub Release with installer and MSIX
+      - name: Create GitHub Release with installer
         shell: pwsh
         run: |
           $installer = "dist/PackingRecorder-Setup.exe"
@@ -59,9 +57,7 @@ jobs:
           $yml   = $yml -replace '(sha512: ).*', ('${1}' + $b64)
           $yml   = $yml -replace '(size: ).*',   ('${1}' + $size)
           [System.IO.File]::WriteAllText("dist/latest.yml", $yml, (New-Object System.Text.UTF8Encoding($false)))
-          $appx = "${{ steps.artifacts.outputs.appx }}"
           $files = @($installer, "dist/latest.yml")
-          if ($appx -and (Test-Path $appx)) { $files += $appx }
           gh release create ${{ github.ref_name }} @files `
             --title "${{ github.ref_name }}" `
             --generate-notes
