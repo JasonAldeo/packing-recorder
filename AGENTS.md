@@ -98,6 +98,8 @@ Do not remove `i18n.js` or `print-stations.html` — both are required at runtim
 - **Station QR codes + Manual Scan QR:** both use `print-stations.html` opened via `window.electronAPI.openPrintStations(stationsData)`.
 - Passing an **empty array** (`[]`) to `openPrintStations` opens only the Manual Scan page.
 - `print-stations.html` always appends the Manual Scan page at the end regardless of the stations array.
+- Each page also renders a **Code 128B 1D barcode** directly below the QR code (`appendBarcode()` / `code128Widths()` in `print-stations.html`), encoding the identical value (`STATION:X` / `MANUALSCAN`) so 1D laser scanners and phone cameras work too. It is drawn inline as SVG — no extra dependency and no IPC call; the pattern table and checksum follow ISO/IEC 15417 (quiet zone ≥ 10 modules).
+- Barcode sizing matters: it renders at **3 px per module** (462 px / 122 mm wide, 96 px / 25 mm tall, 0.79 mm module) because thinner modules read fine on paper but fail when scanned **off the screen** by a camera. Keep the integer module width if you restyle it.
 - The old inline print approach (`window.print()` from renderer) has been removed.
 
 ## Multi-station architecture
