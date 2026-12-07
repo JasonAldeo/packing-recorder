@@ -141,6 +141,20 @@ const voiceTestBtn         = document.getElementById('voice-test-btn');
 const recordAudioToggle    = document.getElementById('record-audio-toggle');
 const defaultCameraSel     = document.getElementById('default-camera-select');
 const defaultResolutionSel = document.getElementById('default-resolution-select');
+const defaultCameraPreviewBtn = document.getElementById('default-camera-preview-btn');
+const defaultCameraRenameBtn  = document.getElementById('default-camera-rename-btn');
+const cameraPreviewModal      = document.getElementById('camera-preview-modal');
+const cameraPreviewTitle      = document.getElementById('camera-preview-title');
+const cameraPreviewVideo      = document.getElementById('camera-preview-video');
+const cameraPreviewError      = document.getElementById('camera-preview-error');
+const cameraPreviewCloseBtn   = document.getElementById('camera-preview-close-btn');
+const cameraRenameModal       = document.getElementById('camera-rename-modal');
+const cameraRenameDevice      = document.getElementById('camera-rename-device');
+const cameraRenameInput       = document.getElementById('camera-rename-input');
+const cameraRenameSaveBtn     = document.getElementById('camera-rename-save-btn');
+const cameraRenameClearBtn    = document.getElementById('camera-rename-clear-btn');
+const cameraRenameCancelBtn   = document.getElementById('camera-rename-cancel-btn');
+const cameraRenameCloseBtn    = document.getElementById('camera-rename-close-btn');
 const localeSelect         = document.getElementById('locale-select');
 
 // Multi-station DOM
@@ -675,6 +689,57 @@ function renderTestStationButtons(stationCount, multiStation) {
 }
 
 // ─── Camera enumeration ───────────────────────────────────────────────────────
+// Identical camera models report identical `label` values, so a bare label is
+// useless for telling them apart. We therefore:
+//   1. append an ordinal ("#1", "#2", …) when two devices share a label,
+//   2. let the user store a friendly alias per deviceId (`settings.cameraAliases`),
+//   3. mark cameras already selected by another station,
+// and provide live preview + rename dialogs so the operator can verify which
+// physical camera a deviceId actually points at.
+
+let knownCameras = [];            // last enumerateDevices() videoinput list
+let cameraPreviewStream = null;   // live stream shown in the preview modal
+let cameraPreviewToken = 0;       // invalidates in-flight preview requests
+let cameraRenameTarget = null;    // { deviceId, label } being renamed
+
+function cameraAliasFor(deviceId) {
+  const aliases = appSettings.cameraAliases || {};
+  return (aliases[deviceId] || '').trim();
+}
+
+function baseCameraLabel(device, index) {
+  return device.label || `Camera ${index + 1}`;
+}
+
+/** Map deviceId → display label (alias + duplicate-ordinal aware). */
+function buildCameraLabels(videoDevices) {
+  const counts = new Map();
+  videoDevices.forEach((d, i) => {
+    const base = baseCameraLabel(d, i);
+    counts.set(base, (counts.get(base) || 0) + 1);
+  });
+
+  const seen = new Map();
+  const labels = new Map();
+  videoDevices.forEach((d, i) => {
+    const base = baseCameraLabel(d, i);
+    let label = base;
+    if (counts.get(base) > 1) {
+      const n = (seen.get(base) || 0) + 1;
+      seen.set(base, n);
+      label = `${base} #${n}`;
+    }
+    const alias = cameraAliasFor(d.deviceId);
+    if (alias) label = `${alias} · ${label}`;
+    labels.set(d.deviceId, label);
+  });
+  return labels;
+}
+
+function cameraDisplayLabel(deviceId) {
+  return buildCameraLabels(knownCameras).get(deviceId) || deviceId;
+}
+
 async function enumerateCamerasAndWarn(stationCount, multiStation) {
   if (!multiStation || stationCount <= 1) {
     if (cameraWarningEl) cameraWarningEl.classList.add('hidden');
@@ -696,20 +761,154 @@ async function enumerateCamerasAndWarn(stationCount, multiStation) {
 }
 
 function populateCameraDropdowns(videoDevices) {
-  const selects = document.querySelectorAll('.station-camera-select');
+  knownCameras = (videoDevices || []).slice();
+  const labels = buildCameraLabels(knownCameras);
+  // Only the camera selects — the resolution selects share the same CSS class.
+  const selects = document.querySelectorAll('#station-config-area select[id^="cfg-cam-"]');
   selects.forEach(sel => {
     const currentVal = sel.value;
     // Keep first "not assigned" option
     while (sel.options.length > 1) sel.remove(1);
-    videoDevices.forEach((d, i) => {
+    knownCameras.forEach(d => {
       const opt = document.createElement('option');
       opt.value = d.deviceId;
-      opt.textContent = d.label || `Camera ${i + 1}`;
+      opt.textContent = labels.get(d.deviceId);
       sel.appendChild(opt);
     });
     if (currentVal) sel.value = currentVal;
   });
+  updateCameraUsageMarkers();
+  syncCameraToolButtons();
 }
+
+/** Append "— in use by Station N" to cameras selected by another station. */
+function updateCameraUsageMarkers() {
+  const selects = Array.from(document.querySelectorAll('#station-config-area select[id^="cfg-cam-"]'));
+  if (selects.length === 0) return;
+  const labels = buildCameraLabels(knownCameras);
+
+  const usedBy = new Map(); // deviceId -> [stationId]
+  selects.forEach(sel => {
+    if (!sel.value) return;
+    const sid = sel.id.replace('cfg-cam-', '');
+    if (!usedBy.has(sel.value)) usedBy.set(sel.value, []);
+    usedBy.get(sel.value).push(sid);
+  });
+
+  selects.forEach(sel => {
+    const selfSid = sel.id.replace('cfg-cam-', '');
+    Array.from(sel.options).forEach(opt => {
+      if (!opt.value) return;
+      let text = labels.get(opt.value) || opt.dataset.baseLabel || opt.textContent;
+      opt.dataset.baseLabel = text;
+      const others = (usedBy.get(opt.value) || []).filter(sid => sid !== selfSid);
+      if (others.length) {
+        const nums = others.map(sid => sid.replace('station', '')).join(', ');
+        text += ` — ${t('settings.cameraInUse', nums)}`;
+      }
+      opt.textContent = text;
+    });
+  });
+}
+
+function syncCameraToolButtons() {
+  document.querySelectorAll('#station-config-area .camera-select-wrap').forEach(wrap => {
+    const camSel = wrap.querySelector('select[id^="cfg-cam-"]');
+    const hasCam = !!(camSel && camSel.value);
+    wrap.querySelectorAll('.camera-tool-btn').forEach(btn => { btn.disabled = !hasCam; });
+  });
+}
+
+function syncDefaultCameraButtons() {
+  const hasCam = !!(defaultCameraSel && defaultCameraSel.value);
+  if (defaultCameraPreviewBtn) defaultCameraPreviewBtn.disabled = !hasCam;
+  if (defaultCameraRenameBtn) defaultCameraRenameBtn.disabled = !hasCam;
+}
+
+// ─── Camera preview (identify a physical camera) ──────────────────────────────
+async function openCameraPreview(deviceId, label) {
+  if (!cameraPreviewModal || !deviceId) return;
+  if (cameraPreviewTitle) cameraPreviewTitle.textContent = label || '';
+  if (cameraPreviewError) {
+    cameraPreviewError.textContent = '';
+    cameraPreviewError.classList.add('hidden');
+  }
+  cameraPreviewModal.classList.remove('hidden');
+  stopCameraPreview();
+  const token = cameraPreviewToken;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    // Dialog was closed (or another preview started) while we were waiting
+    if (token !== cameraPreviewToken) {
+      stream.getTracks().forEach(tr => tr.stop());
+      return;
+    }
+    cameraPreviewStream = stream;
+    if (cameraPreviewVideo) cameraPreviewVideo.srcObject = stream;
+  } catch (_) {
+    if (token !== cameraPreviewToken) return;
+    if (cameraPreviewError) {
+      cameraPreviewError.textContent = t('settings.cameraPreviewError');
+      cameraPreviewError.classList.remove('hidden');
+    }
+  }
+}
+
+function stopCameraPreview() {
+  cameraPreviewToken++;
+  if (cameraPreviewStream) {
+    cameraPreviewStream.getTracks().forEach(tr => tr.stop());
+    cameraPreviewStream = null;
+  }
+  if (cameraPreviewVideo) cameraPreviewVideo.srcObject = null;
+}
+
+function closeCameraPreview() {
+  stopCameraPreview();
+  if (cameraPreviewModal) cameraPreviewModal.classList.add('hidden');
+}
+
+// ─── Camera rename (persist a friendly alias per deviceId) ────────────────────
+function openCameraRename(deviceId, deviceLabel) {
+  if (!cameraRenameModal || !deviceId) return;
+  cameraRenameTarget = { deviceId, label: deviceLabel || '' };
+  if (cameraRenameDevice) cameraRenameDevice.textContent = deviceLabel || '';
+  if (cameraRenameInput) cameraRenameInput.value = cameraAliasFor(deviceId);
+  cameraRenameModal.classList.remove('hidden');
+  setTimeout(() => {
+    if (cameraRenameInput) {
+      cameraRenameInput.focus();
+      cameraRenameInput.select();
+    }
+  }, 0);
+}
+
+function closeCameraRename() {
+  cameraRenameTarget = null;
+  if (cameraRenameModal) cameraRenameModal.classList.add('hidden');
+}
+
+async function saveCameraAlias(value) {
+  if (!cameraRenameTarget) return;
+  const aliases = { ...(appSettings.cameraAliases || {}) };
+  const name = (value || '').trim();
+  if (name) aliases[cameraRenameTarget.deviceId] = name;
+  else delete aliases[cameraRenameTarget.deviceId];
+
+  await window.electronAPI.saveSettings({ cameraAliases: aliases });
+  appSettings.cameraAliases = aliases;
+  closeCameraRename();
+  refreshCameraLabels();
+}
+
+function refreshCameraLabels() {
+  if (knownCameras.length) populateCameraDropdowns(knownCameras);
+  populateDefaultCameraDropdown(knownCameras);
+}
+
 
 // ─── Camera resolution ────────────────────────────────────────────────────────
 const COMMON_RESOLUTIONS = [
@@ -794,14 +993,16 @@ function populateResolutionSelect(sel, deviceId, currentValue) {
 function populateDefaultCameraDropdown(cameras) {
   if (!defaultCameraSel) return;
   const saved = appSettings.defaultCameraDeviceId || '';
+  const labels = buildCameraLabels(cameras || []);
   defaultCameraSel.innerHTML = `<option value="">${t('settings.cameraDefault')}</option>`;
-  cameras.forEach((d, i) => {
+  (cameras || []).forEach(d => {
     const opt = document.createElement('option');
     opt.value = d.deviceId;
-    opt.textContent = d.label || `Camera ${i + 1}`;
+    opt.textContent = labels.get(d.deviceId);
     defaultCameraSel.appendChild(opt);
   });
   if (saved) defaultCameraSel.value = saved;
+  syncDefaultCameraButtons();
 }
 
 async function populateDefaultCameraAndResolution() {
@@ -810,6 +1011,7 @@ async function populateDefaultCameraAndResolution() {
     const devices = await navigator.mediaDevices.enumerateDevices();
     cameras = devices.filter(d => d.kind === 'videoinput');
   } catch (_) {}
+  knownCameras = cameras.slice();
   populateDefaultCameraDropdown(cameras);
   if (!defaultResolutionSel) return;
   const savedRes = appSettings.defaultResolution || '';
@@ -2708,10 +2910,16 @@ function renderStationConfigArea(count, settings) {
         <input type="text" class="station-label-input" id="cfg-label-${sid}"
           placeholder="${t('settings.stationLabel', i)}"
           value="${saved.label || `Station ${i}`}" />
-        <select class="station-camera-select" id="cfg-cam-${sid}">
-          <option value="">${t('settings.cameraNotAssigned')}</option>
-        </select>
-        <select class="station-camera-select" id="cfg-res-${sid}">
+        <div class="camera-select-wrap">
+          <select class="station-camera-select" id="cfg-cam-${sid}">
+            <option value="">${t('settings.cameraNotAssigned')}</option>
+          </select>
+          <button type="button" class="camera-tool-btn camera-preview-btn" data-camera-for="${sid}"
+            title="${t('settings.cameraPreviewTitle')}" data-i18n-title="settings.cameraPreviewTitle">&#128065;</button>
+          <button type="button" class="camera-tool-btn camera-rename-btn" data-camera-for="${sid}"
+            title="${t('settings.cameraRenameTitle')}" data-i18n-title="settings.cameraRenameTitle">&#9998;</button>
+        </div>
+        <select class="station-camera-select station-resolution-select" id="cfg-res-${sid}">
           <option value="">${t('settings.resolutionDefault')}</option>
         </select>
       </div>
@@ -2730,6 +2938,9 @@ function renderStationConfigArea(count, settings) {
         if (resSel) populateResolutionSelect(resSel, sc.cameraDeviceId, sc.cameraResolution);
       }
     });
+    // Saved selections were restored after the dropdowns were built
+    updateCameraUsageMarkers();
+    syncCameraToolButtons();
   }).catch(() => {});
   // Wire camera select change to repopulate resolution dropdown
   document.querySelectorAll('.station-camera-select[id^="cfg-cam-"]').forEach(sel => {
@@ -2737,6 +2948,25 @@ function renderStationConfigArea(count, settings) {
       const sid = sel.id.replace('cfg-cam-', '');
       const resSel = document.getElementById(`cfg-res-${sid}`);
       if (resSel) populateResolutionSelect(resSel, sel.value, null);
+      updateCameraUsageMarkers();
+      syncCameraToolButtons();
+    });
+  });
+  // Preview / rename buttons identify the physical camera behind a deviceId
+  document.querySelectorAll('#station-config-area .camera-preview-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const sid = btn.dataset.cameraFor;
+      const camSel = document.getElementById(`cfg-cam-${sid}`);
+      if (!camSel || !camSel.value) return;
+      openCameraPreview(camSel.value, cameraDisplayLabel(camSel.value));
+    });
+  });
+  document.querySelectorAll('#station-config-area .camera-rename-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const sid = btn.dataset.cameraFor;
+      const camSel = document.getElementById(`cfg-cam-${sid}`);
+      if (!camSel || !camSel.value) return;
+      openCameraRename(camSel.value, cameraDisplayLabel(camSel.value));
     });
   });
 }
@@ -2870,10 +3100,80 @@ if (defaultCameraSel) {
     const val = defaultCameraSel.value || null;
     await window.electronAPI.saveSettings({ defaultCameraDeviceId: val });
     appSettings.defaultCameraDeviceId = val;
+    syncDefaultCameraButtons();
     // Re-populate resolution dropdown for the new camera
     populateDefaultCameraAndResolution();
     // Re-init cameras to apply the new camera
     await reinitStationCameras();
+  });
+}
+
+// ─── Camera preview / rename dialogs ─────────────────────────────────────────
+if (defaultCameraPreviewBtn) {
+  defaultCameraPreviewBtn.addEventListener('click', () => {
+    const deviceId = defaultCameraSel ? defaultCameraSel.value : '';
+    if (!deviceId) return;
+    openCameraPreview(deviceId, cameraDisplayLabel(deviceId));
+  });
+}
+
+if (defaultCameraRenameBtn) {
+  defaultCameraRenameBtn.addEventListener('click', () => {
+    const deviceId = defaultCameraSel ? defaultCameraSel.value : '';
+    if (!deviceId) return;
+    openCameraRename(deviceId, cameraDisplayLabel(deviceId));
+  });
+}
+
+if (cameraPreviewCloseBtn) {
+  cameraPreviewCloseBtn.addEventListener('click', closeCameraPreview);
+}
+if (cameraPreviewModal) {
+  const backdrop = cameraPreviewModal.querySelector('.help-modal-backdrop');
+  if (backdrop) backdrop.addEventListener('click', closeCameraPreview);
+}
+
+if (cameraRenameSaveBtn) {
+  cameraRenameSaveBtn.addEventListener('click', () => {
+    saveCameraAlias(cameraRenameInput ? cameraRenameInput.value : '');
+  });
+}
+if (cameraRenameClearBtn) {
+  cameraRenameClearBtn.addEventListener('click', () => saveCameraAlias(''));
+}
+if (cameraRenameCancelBtn) {
+  cameraRenameCancelBtn.addEventListener('click', closeCameraRename);
+}
+if (cameraRenameCloseBtn) {
+  cameraRenameCloseBtn.addEventListener('click', closeCameraRename);
+}
+if (cameraRenameModal) {
+  const backdrop = cameraRenameModal.querySelector('.help-modal-backdrop');
+  if (backdrop) backdrop.addEventListener('click', closeCameraRename);
+}
+if (cameraRenameInput) {
+  cameraRenameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveCameraAlias(cameraRenameInput.value);
+    }
+  });
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (cameraPreviewModal && !cameraPreviewModal.classList.contains('hidden')) closeCameraPreview();
+  if (cameraRenameModal && !cameraRenameModal.classList.contains('hidden')) closeCameraRename();
+});
+
+// Keep camera lists fresh when cameras are plugged in or removed
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+  navigator.mediaDevices.addEventListener('devicechange', async () => {
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const videoDevices = devices.filter(d => d.kind === 'videoinput');
+      populateCameraDropdowns(videoDevices);
+      populateDefaultCameraDropdown(videoDevices);
+    } catch (_) {}
   });
 }
 

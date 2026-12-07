@@ -129,6 +129,15 @@ Do not remove `i18n.js` or `print-stations.html` — both are required at runtim
 - Station QR codes encode `STATION:X` (prefix `STATION_QR_PREFIX = 'STATION:'`). Manual scan code is `'MANUALSCAN'`.
 - Recording filenames: `station1_ABC123.mp4` or `station1_ABC123.webm` (station prefix + shipping code).
 
+## Camera selection & identification
+
+- Identical camera models report the **same** `MediaDeviceInfo.label` (e.g. `NYK NEMESIS (0bda:5825)`), so labels alone cannot distinguish them. All dropdowns must therefore go through `buildCameraLabels()` in `renderer.js`, never raw `d.label`.
+- `buildCameraLabels()` appends `#1`, `#2`, … only when two devices share a label, and prefixes a user alias when one exists.
+- Aliases live in `settings.cameraAliases` (`deviceId → name`), edited through the ✎ button (custom modal — `window.prompt()` is unavailable in Electron) and persisted via `saveSettings`.
+- Every camera picker has a 👁 button that opens `#camera-preview-modal` with a live `getUserMedia` feed. This is the only reliable way for an operator to tell identical cameras apart; the stream is always stopped on close.
+- `updateCameraUsageMarkers()` appends `— in use by Station N` to cameras already selected elsewhere. The station camera selects are `#cfg-cam-*`; the resolution selects share the `.station-camera-select` class but must never be populated with cameras.
+- `deviceId` is stable across restarts within the same `userData` profile but **changes if the camera is replugged into a different USB port**, so aliases are best-effort and the numbered label is the fallback.
+
 ## Multi-window mode (dashboard)
 
 Three rendering modes controlled by `settings.multiStation` + `settings.multiWindow`:

@@ -376,6 +376,9 @@
               <!-- Camera warning -->
               <div id="camera-warning" class="setting-warning hidden"></div>
 
+              <!-- Identical-camera hint -->
+              <p class="camera-identify-hint" data-i18n="settings.cameraIdentifyHint"></p>
+
               <!-- Per-station config -->
               <div id="station-config-area" class="station-config-area"></div>
 
@@ -422,9 +425,15 @@
               <span class="setting-title" data-i18n="settings.cameraTitle">Camera</span>
               <span class="setting-hint" data-i18n="settings.cameraHint">Select which camera to use by default. Per-station setting in multi-station mode overrides this.</span>
             </div>
-            <select id="default-camera-select" class="rec-station-select">
-              <option value="" data-i18n="settings.cameraDefault">Default (system camera)</option>
-            </select>
+            <div class="camera-picker">
+              <select id="default-camera-select" class="rec-station-select">
+                <option value="" data-i18n="settings.cameraDefault">Default (system camera)</option>
+              </select>
+              <button id="default-camera-preview-btn" type="button" class="camera-tool-btn"
+                title="Preview camera" data-i18n-title="settings.cameraPreviewTitle">&#128065;</button>
+              <button id="default-camera-rename-btn" type="button" class="camera-tool-btn"
+                title="Rename camera" data-i18n-title="settings.cameraRenameTitle">&#9998;</button>
+            </div>
           </div>
 
           <!-- Camera Resolution -->
@@ -563,6 +572,45 @@
       <div class="warn-modal-actions delete-modal-actions">
         <button id="delete-confirm-cancel-btn" class="btn-outline" data-i18n="rec.cancel">Cancel</button>
         <button id="delete-confirm-ok-btn" class="delete-modal-danger" data-i18n="rec.delete">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Camera Preview Modal ── -->
+  <div id="camera-preview-modal" class="help-modal hidden">
+    <div class="help-modal-backdrop"></div>
+    <div class="help-modal-card camera-preview-card">
+      <div class="help-modal-header">
+        <h2 class="help-modal-title" id="camera-preview-title"></h2>
+        <button id="camera-preview-close-btn" class="help-close-btn" aria-label="Close">&times;</button>
+      </div>
+      <div class="camera-preview-body">
+        <video id="camera-preview-video" autoplay muted playsinline></video>
+        <div id="camera-preview-error" class="camera-preview-error hidden"></div>
+        <p class="camera-preview-hint" data-i18n="settings.cameraPreviewHint">Live preview of the selected camera.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Camera Rename Modal ── -->
+  <div id="camera-rename-modal" class="help-modal hidden">
+    <div class="help-modal-backdrop"></div>
+    <div class="help-modal-card camera-rename-card">
+      <div class="help-modal-header">
+        <h2 class="help-modal-title" data-i18n="settings.cameraRenameTitle">Rename Camera</h2>
+        <button id="camera-rename-close-btn" class="help-close-btn" aria-label="Close">&times;</button>
+      </div>
+      <div class="camera-rename-body">
+        <p class="camera-rename-device" id="camera-rename-device"></p>
+        <label class="camera-rename-label" for="camera-rename-input" data-i18n="settings.cameraRenameLabel">Camera name</label>
+        <input id="camera-rename-input" type="text" maxlength="40"
+          placeholder="e.g. Packing table 1" data-i18n-placeholder="settings.cameraRenamePlaceholder" />
+        <p class="camera-rename-hint" data-i18n="settings.cameraRenameHint">Give the camera a name you can recognise.</p>
+        <div class="camera-rename-actions">
+          <button id="camera-rename-clear-btn" class="btn-outline" data-i18n="settings.cameraRenameClear">Clear Name</button>
+          <button id="camera-rename-cancel-btn" class="btn-outline" data-i18n="rec.cancel">Cancel</button>
+          <button id="camera-rename-save-btn" class="camera-rename-save" data-i18n="settings.cameraRenameSave">Save Name</button>
+        </div>
       </div>
     </div>
   </div>

@@ -254,6 +254,19 @@
     'settings.cameraResolutionHint':  'Choose recording resolution. Leave as Default for browser auto.',
     'settings.resolutionDefault':     'Default (auto)',
 
+    // Camera identification (identical models are indistinguishable by name)
+    'settings.cameraPreviewTitle':  'Preview this camera',
+    'settings.cameraRenameTitle':   'Rename Camera',
+    'settings.cameraPreviewHint':   'Watch this live feed and confirm it is the camera you intend to use. Cameras of the same brand and model look identical in the list, so check the preview before assigning.',
+    'settings.cameraPreviewError':  'Could not open this camera. It may already be in use by a station or another app.',
+    'settings.cameraRenameLabel':   'Camera name',
+    'settings.cameraRenamePlaceholder': 'e.g. Packing table 1',
+    'settings.cameraRenameHint':    'Give the camera a name you can recognise at a glance.',
+    'settings.cameraRenameSave':    'Save Name',
+    'settings.cameraRenameClear':   'Clear Name',
+    'settings.cameraIdentifyHint':  'Tip: cameras with the same brand and model appear with the same name. Click \uD83D\uDC41 to preview a camera, and \u270E to give it a name you recognise.',
+    'settings.cameraInUse':         (n) => `in use by Station ${n}`,
+
     // Voice announcements settings
     'settings.voiceTitle': 'Voice Announcements',
     'settings.voiceHint': 'Speaks station status aloud. Useful for operators away from the screen.',
@@ -553,6 +566,19 @@
     'settings.cameraResolutionTitle': 'Resolusi Kamera',
     'settings.cameraResolutionHint':  'Pilih resolusi rekaman. Biarkan Default untuk otomatis browser.',
     'settings.resolutionDefault':     'Default (otomatis)',
+
+    // Identifikasi kamera (model sama tidak bisa dibedakan dari nama)
+    'settings.cameraPreviewTitle':  'Pratinjau kamera ini',
+    'settings.cameraRenameTitle':   'Ganti Nama Kamera',
+    'settings.cameraPreviewHint':   'Perhatikan gambar langsung ini dan pastikan kamera yang dipilih sudah benar. Kamera dengan merek dan tipe sama tampil identik di daftar, jadi cek pratinjau sebelum menentukan.',
+    'settings.cameraPreviewError':  'Kamera tidak dapat dibuka. Mungkin sedang dipakai stasiun lain atau aplikasi lain.',
+    'settings.cameraRenameLabel':   'Nama kamera',
+    'settings.cameraRenamePlaceholder': 'mis. Meja packing 1',
+    'settings.cameraRenameHint':    'Beri nama yang mudah dikenali sekilas.',
+    'settings.cameraRenameSave':    'Simpan Nama',
+    'settings.cameraRenameClear':   'Hapus Nama',
+    'settings.cameraIdentifyHint':  'Tips: kamera dengan merek dan tipe sama tampil dengan nama yang sama. Klik \uD83D\uDC41 untuk pratinjau, dan \u270E untuk memberi nama yang mudah dikenali.',
+    'settings.cameraInUse':         (n) => `dipakai Stasiun ${n}`,
 
     // Voice announcements settings
     'settings.voiceTitle': 'Pengumuman Suara',
