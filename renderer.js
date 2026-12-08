@@ -26,6 +26,7 @@ let currentUserRole = null;
 let barcodeBuffer = '';
 let barcodeTimeout = null;
 let barcodeLastKeyAt = 0;
+let globalWarningTimer = null;
 let currentPlayingPath = null;
 let allRecordings = [];
 
@@ -91,6 +92,7 @@ const stationWindowId = urlParams.get('station'); // e.g. 'station1' or null
 
 // ─── DOM References ──────────────────────────────────────────────────────────
 const statusMessage        = document.getElementById('status-message');
+const globalWarningEl      = document.getElementById('global-warning');
 const savedInfo            = document.getElementById('saved-info');
 const searchInput          = document.getElementById('search-input');
 const searchBtn            = document.getElementById('search-btn');
@@ -1399,14 +1401,28 @@ function routeBarcode(code) {
     const armed = getArmedStation();
     if (armed) {
       handleCodeForStation(armed.id, MANUAL_SCAN_CODE);
+      return;
+    }
+
+    // Single-station mode: deliver to station1
+    const single = stations.get('station1');
+    if (single && stations.size === 1) {
+      handleCodeForStation('station1', MANUAL_SCAN_CODE);
+      return;
+    }
+
+    // Multi-station, nothing armed: if exactly one station is mid-manual-
+    // recording, re-scanning the manual code stops it (same convenience as the
+    // waybill re-scan). An armed station always wins above, so arming then
+    // scanning still starts a new manual recording. Two or more manual
+    // recordings are ambiguous — the station QR has to be used.
+    const manual = getManualRecordingStations();
+    if (manual.length === 1) {
+      logClient(`[${manual[0].id}] stop via manual code re-scan`);
+      handleCodeForStation(manual[0].id, MANUAL_SCAN_CODE);
     } else {
-      // Single-station mode: deliver to station1
-      const single = stations.get('station1');
-      if (single && stations.size === 1) {
-        handleCodeForStation('station1', MANUAL_SCAN_CODE);
-      } else {
-        showGlobalWarning(t('status.scanStationFirst'));
-      }
+      if (manual.length > 1) logClient('manual code ignored: multiple manual recordings in progress');
+      showGlobalWarning(t('status.scanStationFirst'));
     }
     return;
   }
@@ -1417,13 +1433,23 @@ function routeBarcode(code) {
     // Single station mode — deliver directly
     handleCodeForStation('station1', code);
   } else {
-    // Multi-station: route to armed station
-    const armed = getArmedStation();
-    if (armed) {
-      handleCodeForStation(armed.id, code);
+    // Multi-station: re-scanning the waybill a station is already recording
+    // stops that station, so the operator doesn't have to scan the station QR
+    // again. This is checked before the armed station because an armed station
+    // would only reject this code as a duplicate anyway.
+    const recording = getRecordingStationByCode(code);
+    if (recording) {
+      logClient(`[${recording.id}] stop via waybill re-scan: ${JSON.stringify(code)}`);
+      handleCodeForStation(recording.id, code);
     } else {
-      logClient(`scan ignored (no armed station): ${JSON.stringify(code)}`);
-      showGlobalWarning(t('status.scanStationFirst'));
+      // Route to armed station
+      const armed = getArmedStation();
+      if (armed) {
+        handleCodeForStation(armed.id, code);
+      } else {
+        logClient(`scan ignored (no armed station): ${JSON.stringify(code)}`);
+        showGlobalWarning(t('status.scanStationFirst'));
+      }
     }
   }
 }
@@ -1442,6 +1468,24 @@ function getArmedStation() {
     if (st.state === 'armed') return st;
   }
   return null;
+}
+
+function getRecordingStationByCode(code) {
+  for (const [, st] of stations) {
+    if (st.state === 'recording' && st.currentShippingCode === code) return st;
+  }
+  return null;
+}
+
+function getManualRecordingStations() {
+  const list = [];
+  for (const [, st] of stations) {
+    if (st.state === 'recording' && typeof st.currentShippingCode === 'string' &&
+        st.currentShippingCode.startsWith('MANUAL_')) {
+      list.push(st);
+    }
+  }
+  return list;
 }
 
 // ─── Station QR handler ────────────────────────────────────────────────────────
@@ -1927,9 +1971,22 @@ function setStationStatus(sid, state) {
 }
 
 function showGlobalWarning(msg) {
+  // The single-station status line is hidden in grid and dashboard modes, so
+  // also show a floating banner that is visible in every mode. Otherwise
+  // warnings like "scan a station QR first" (and the ambiguous MANUALSCAN case)
+  // are written to an invisible element and the operator sees nothing.
   if (statusMessage) {
     statusMessage.textContent = msg;
     statusMessage.className = 'status warning';
+  }
+  if (globalWarningEl) {
+    globalWarningEl.textContent = msg;
+    globalWarningEl.classList.remove('hidden');
+    clearTimeout(globalWarningTimer);
+    globalWarningTimer = setTimeout(() => {
+      globalWarningEl.classList.add('hidden');
+      globalWarningTimer = null;
+    }, 3500);
   }
 }
 

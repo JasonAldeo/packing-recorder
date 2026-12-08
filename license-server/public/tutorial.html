@@ -555,14 +555,21 @@
         <div class="step-num">5</div>
         <div class="step-body">
           <div class="step-title" data-i18n="s3.step5.title">Scan Barcode Resi → Rekaman Mulai</div>
-          <div class="step-desc" data-i18n="s3.step5.desc">Scan barcode resi untuk memulai rekaman di stasiun yang aktif. Hanya satu stasiun yang bisa aktif (armed) pada satu waktu.</div>
+          <div class="step-desc" data-i18n="s3.step5.desc">Scan barcode resi untuk memulai rekaman di stasiun yang aktif. Hanya satu stasiun yang bisa aktif (armed) pada satu waktu. Scan barcode yang sama lagi untuk berhenti.</div>
         </div>
       </div>
       <div class="step">
         <div class="step-num">6</div>
         <div class="step-body">
-          <div class="step-title" data-i18n="s3.step6.title">Scan Barcode QR Stasiun Lagi → Rekaman Berhenti</div>
-          <div class="step-desc" data-i18n="s3.step6.desc">Scan barcode QR Stasiun yang sama untuk menghentikan rekaman. Stasiun kembali ke mode idle dan siap untuk packing berikutnya.</div>
+          <div class="step-title" data-i18n="s3.step6.title">Scan Barcode Resi Lagi → Rekaman Berhenti</div>
+          <div class="step-desc" data-i18n="s3.step6.desc">Scan barcode resi yang sama untuk menghentikan rekaman — tidak perlu scan QR stasiun. QR stasiun juga tetap bisa dipakai untuk berhenti. Stasiun kembali ke mode idle dan siap untuk packing berikutnya.</div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">7</div>
+        <div class="step-body">
+          <div class="step-title" data-i18n="s3.step7.title">Kode Manual Scan</div>
+          <div class="step-desc" data-i18n="s3.step7.desc">Scan QR Manual Scan untuk merekam tanpa resi, lalu scan lagi untuk berhenti. Jika ada lebih dari satu rekaman manual berjalan, scan QR stasiun yang ingin dihentikan.</div>
         </div>
       </div>
     </div>
@@ -775,10 +782,12 @@
       's3.step4.title':     'Scan QR Stasiun → Stasiun Siap',
       's3.step4.desc':      'Scan QR code stasiun untuk "mengaktifkan" (arm) stasiun tersebut. Stasiun yang aktif akan menunggu scan barcode berikutnya.',
       's3.step5.title':     'Scan Barcode Resi → Rekaman Mulai',
-      's3.step5.desc':      'Scan barcode resi untuk memulai rekaman di stasiun yang aktif. Hanya satu stasiun yang bisa aktif (armed) pada satu waktu.',
-      's3.step6.title':     'Scan QR code Stasiun Lagi → Rekaman Berhenti',
-      's3.step6.desc':      'Scan QR code Stasiun yang sama untuk menghentikan rekaman. Stasiun kembali ke mode idle dan siap untuk packing berikutnya.',
-      's3.tip':             'Scan QR stasiun terlebih dahulu sebelum scan barcode resi — ini memberitahu aplikasi stasiun mana yang akan direkam.',
+      's3.step5.desc':      'Scan barcode resi untuk memulai rekaman di stasiun yang aktif. Hanya satu stasiun yang bisa aktif (armed) pada satu waktu. Scan barcode yang sama lagi untuk berhenti.',
+      's3.step6.title':     'Scan Barcode Resi Lagi → Rekaman Berhenti',
+      's3.step6.desc':      'Scan barcode resi yang sama untuk menghentikan rekaman — tidak perlu scan QR stasiun. QR stasiun juga tetap bisa dipakai untuk berhenti. Stasiun kembali ke mode idle dan siap untuk packing berikutnya.',
+      's3.step7.title':     'Kode Manual Scan',
+      's3.step7.desc':      'Scan QR Manual Scan untuk merekam tanpa resi, lalu scan lagi untuk berhenti. Jika ada lebih dari satu rekaman manual berjalan, scan QR stasiun yang ingin dihentikan.',
+      's3.tip':             'Scan QR stasiun terlebih dahulu sebelum scan barcode resi — ini memberitahu aplikasi stasiun mana yang akan direkam. Untuk berhenti, cukup scan ulang barcode resi tersebut.',
       's4.label':           '04',
       's4.title':           'Mode Multi-Window (Dashboard)',
       's4.intro':           'Untuk setup dengan monitor terpisah di setiap stasiun, aktifkan mode Multi-Window. Setiap stasiun akan membuka jendela sendiri.',
@@ -896,10 +905,12 @@
       's3.step4.title':     'Scan Station QR → Station Armed',
       's3.step4.desc':      'Scan a station\'s QR code to "arm" it. An armed station waits for the next barcode scan to begin recording.',
       's3.step5.title':     'Scan Shipping Barcode → Recording Starts',
-      's3.step5.desc':      'Scan a shipping barcode to start recording at the armed station. Only one station can be armed at a time.',
-      's3.step6.title':     'Scan Station QR Again → Recording Stops',
-      's3.step6.desc':      'Scan the same QR code to stop recording. The station returns to idle and is ready for the next package.',
-      's3.tip':             'Always scan the station QR code before scanning a shipping barcode — this tells the app which station to record on.',
+      's3.step5.desc':      'Scan a shipping barcode to start recording at the armed station. Only one station can be armed at a time. Scan the same barcode again to stop.',
+      's3.step6.title':     'Scan Shipping Barcode Again → Recording Stops',
+      's3.step6.desc':      'Scan the same shipping barcode to stop recording — no need to scan the station QR. The station QR still works as a stop scan too. The station returns to idle and is ready for the next package.',
+      's3.step7.title':     'Manual Scan Code',
+      's3.step7.desc':      'Scan the Manual Scan QR to record without a waybill, then scan it again to stop. If more than one manual recording is running, scan the QR of the station you want to stop.',
+      's3.tip':             'Always scan the station QR code before scanning a shipping barcode — this tells the app which station to record on. To stop, just scan the same shipping barcode again.',
       's4.label':           '04',
       's4.title':           'Multi-Window Mode (Dashboard)',
       's4.intro':           'For setups with a separate monitor at each station, enable Multi-Window mode. Each station opens its own window that can be moved to its own monitor.',

@@ -123,6 +123,9 @@ Do not remove `i18n.js` or `print-stations.html` — both are required at runtim
 
 - **`MAX_STATIONS = 6`** — maximum 6 stations. Grid layout is dynamic: 1 station = 1 col, 2–4 = 2 cols, 5–6 = 3 cols (3×2).
 - Station state machine: `idle` → `armed` → `recording` → `idle`. Only one station can be `armed` at a time — arming a new station cancels the current armed one.
+- Stopping: the station QR works, and so does **re-scanning that station's waybill barcode** — `routeBarcode` finds the recording station via `getRecordingStationByCode()` and routes the code to it, where the exact-match branch stops the recording. This check runs before the armed-station route (an armed station would only reject the code as a duplicate). Stop returns the station to `idle`, it does not re-arm it. The `MIN_RECORDING_MS` (2 s) guard still swallows accidental double reads.
+- Manual recordings: re-scanning `MANUALSCAN` in multi-station mode stops the station only when **exactly one** manual recording is in progress and nothing is armed (`getManualRecordingStations()`). An armed station takes precedence (starting a new manual recording); two or more manual recordings are ambiguous and still need the station QR.
+- Global warnings: `showGlobalWarning()` writes the single-station `#status-message` **and** the `#global-warning` floating banner (auto-hides after 3.5 s). Grid/dashboard modes hide `#status-message`, so non-station warnings must always go through `showGlobalWarning()` or the operator sees nothing.
 - `cancelArm(sid, silent, skipVoice)`: `silent=true` = timeout (quiet); `silent=false` = displaced (flash + voice). `skipVoice=true` lets caller handle combined voice phrase via `speakSequence()`.
 - Armed timeout default: 15 s (configurable in Settings). On timeout, station returns to `idle` silently.
 - Cancelled flash: `.station-cancelled` class + "CANCELLED"/"BATAL" badge for 1500 ms, then back to `idle`.

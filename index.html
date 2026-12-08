@@ -21,6 +21,9 @@
     </div>
   </div>
 
+  <!-- Floating warning banner — visible in every mode (grid/dashboard hide the status line) -->
+  <div id="global-warning" class="global-warning hidden" role="alert"></div>
+
   <nav class="tab-nav">
     <div class="nav-brand">Packing Recorder</div>
     <div class="nav-tabs">
@@ -703,8 +706,15 @@
           <div class="help-step">
             <div class="help-step-num">5</div>
             <div class="help-step-body">
-              <div class="help-step-title" data-i18n="help.m5.title">Scan Barcode QR Stasiun Lagi → Rekaman Berhenti</div>
-              <div class="help-step-desc" data-i18n="help.m5.desc">Scan barcode QR Stasiun yang sama untuk menghentikan rekaman. Stasiun kembali ke mode idle dan siap untuk packing berikutnya.</div>
+              <div class="help-step-title" data-i18n="help.m5.title">Atau Scan QR Stasiun untuk Berhenti</div>
+              <div class="help-step-desc" data-i18n="help.m5.desc">QR stasiun tetap bisa dipakai untuk menghentikan rekaman. Keduanya sama: stasiun kembali ke idle dan siap untuk packing berikutnya.</div>
+            </div>
+          </div>
+          <div class="help-step">
+            <div class="help-step-num">6</div>
+            <div class="help-step-body">
+              <div class="help-step-title" data-i18n="help.m6.title">Kode Manual Scan</div>
+              <div class="help-step-desc" data-i18n="help.m6.desc">Scan QR Manual Scan untuk merekam tanpa resi. Scan lagi untuk berhenti. Di mode multi-stasiun, ini hanya menghentikan stasiun jika tepat satu rekaman manual berjalan — jika lebih, scan QR stasiunnya.</div>
             </div>
           </div>
         </div>
