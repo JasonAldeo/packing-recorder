@@ -1733,6 +1733,26 @@ body {
   display: block;
 }
 
+/* Shown over a station feed when its assigned camera could not be opened.
+   Deliberately covers the video area: the app must never silently display a
+   different camera's feed in place of the configured one. */
+.station-camera-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 16px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #fecaca;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.4;
+  z-index: 2;
+}
+
 .station-rec-badge {
   position: absolute;
   top: 8px;

@@ -139,6 +139,9 @@ Do not remove `i18n.js` or `print-stations.html` — both are required at runtim
 - Aliases live in `settings.cameraAliases` (`deviceId → name`), edited through the ✎ button (custom modal — `window.prompt()` is unavailable in Electron) and persisted via `saveSettings`.
 - Every camera picker has a 👁 button that opens `#camera-preview-modal` with a live `getUserMedia` feed. This is the only reliable way for an operator to tell identical cameras apart; the stream is always stopped on close.
 - `updateCameraUsageMarkers()` appends `— in use by Station N` to cameras already selected elsewhere. The station camera selects are `#cfg-cam-*`; the resolution selects share the `.station-camera-select` class but must never be populated with cameras.
+- `initStationCamera()` must **never** fall back to the system default camera when the station has an explicit `cameraDeviceId`. It may retry the same camera without the resolution constraint only. The old fallback (`video: true`) caused the "two stations show the same feed" bug: when the third USB camera failed to open (bandwidth), it silently displayed the already-open default camera. On failure the station shows `#camera-error-<sid>` (grid) / `#camera-error` (single view) plus `showGlobalWarning()`.
+- Two stations configured with the same `cameraDeviceId` are refused: the lowest-numbered station keeps the camera and the other shows a "camera also assigned to …" error.
+- `cameraFailureKind()` distinguishes `OverconstrainedError` constraint `deviceId` (camera not found — the saved `deviceId` went stale) from a resolution failure, and `NotReadableError` (busy / USB bandwidth).
 - `deviceId` is stable across restarts within the same `userData` profile but **changes if the camera is replugged into a different USB port**, so aliases are best-effort and the numbered label is the fallback.
 
 ## Multi-window mode (dashboard)

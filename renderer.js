@@ -537,6 +537,7 @@ async function buildStation(cfg, fullSize) {
       <div class="station-video-wrap">
         <video class="station-preview" id="video-${sid}" autoplay muted playsinline></video>
         <div class="station-rec-badge hidden" id="rec-badge-${sid}">\u25CF REC</div>
+        <div class="station-camera-error hidden" id="camera-error-${sid}"></div>
       </div>
       <div class="station-code-label" id="code-${sid}"></div>
       <div class="station-timer hidden" id="timer-display-${sid}">
@@ -556,7 +557,7 @@ async function buildStation(cfg, fullSize) {
       statusText: null,
       savedInfo: null,
       stopBtn: null,
-      cameraError: null,
+      cameraError: document.getElementById(`camera-error-${sid}`),
     };
   }
 
@@ -564,6 +565,17 @@ async function buildStation(cfg, fullSize) {
 }
 
 // ─── Camera init per station ──────────────────────────────────────────────────
+/** Classify a getUserMedia failure so the operator gets an actionable message. */
+function cameraFailureKind(err) {
+  if (!err) return 'generic';
+  if (err.name === 'OverconstrainedError') {
+    return err.constraint === 'deviceId' ? 'notFound' : 'resolution';
+  }
+  if (err.name === 'NotFoundError') return 'notFound';
+  if (err.name === 'NotReadableError' || err.name === 'TrackStartError') return 'busy';
+  return 'generic';
+}
+
 async function initStationCamera(sid) {
   const st = stations.get(sid);
   if (!st) return;
@@ -572,22 +584,32 @@ async function initStationCamera(sid) {
   const cameraError = st.elements.cameraError;
 
   // Race getUserMedia against a 5s timeout so a missing or unresponsive camera
-  // never hangs the startup sequence indefinitely.
+  // never hangs the startup sequence indefinitely. If the request resolves after
+  // the timeout, stop its tracks immediately so no hidden stream stays open.
   function getUserMediaWithTimeout(constraints, ms = 5000) {
+    let timedOut = false;
+    const request = navigator.mediaDevices.getUserMedia(constraints);
+    request.then((s) => {
+      if (timedOut) s.getTracks().forEach(tr => tr.stop());
+    }).catch(() => {});
     return Promise.race([
-      navigator.mediaDevices.getUserMedia(constraints),
+      request,
       new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Camera timeout')), ms)
+        setTimeout(() => { timedOut = true; reject(new Error('Camera timeout')); }, ms)
       ),
     ]);
   }
 
-  function buildVideoConstraint() {
+  // Resolve the camera this station should use. An explicitly assigned camera
+  // is honoured strictly — see the no-fallback rule below.
+  const configuredId = st.cameraDeviceId || null;
+  const camId = configuredId || appSettings.defaultCameraDeviceId || null;
+  const resStr = st.cameraResolution || appSettings.defaultResolution || null;
+
+  function buildVideoConstraint(includeResolution) {
     const vc = {};
-    const camId = st.cameraDeviceId || appSettings.defaultCameraDeviceId || null;
     if (camId) vc.deviceId = { exact: camId };
-    const resStr = st.cameraResolution || appSettings.defaultResolution || null;
-    if (resStr) {
+    if (includeResolution && resStr) {
       const parts = resStr.split('x');
       const w = parseInt(parts[0], 10);
       const h = parseInt(parts[1], 10);
@@ -599,40 +621,79 @@ async function initStationCamera(sid) {
     return Object.keys(vc).length > 0 ? vc : true;
   }
 
-  try {
-    const constraints = {
-      video: buildVideoConstraint(),
-      audio: !!appSettings.recordAudio
-    };
-    st.stream = await getUserMediaWithTimeout(constraints);
-    if (videoEl) {
-      videoEl.srcObject = st.stream;
-      videoEl.muted = true; // always mute preview — audio goes to recording only, not speakers
-    }
-    if (cameraError) cameraError.classList.add('hidden');
-  } catch (err) {
-    // If the failure was specifically the resolution constraint, warn the user
-    const resolutionRejected = err.name === 'OverconstrainedError';
-    if (resolutionRejected && cameraError) {
-      cameraError.textContent = t('status.resolutionNotSupported');
+  function showCameraError(message) {
+    if (videoEl) videoEl.srcObject = null;
+    if (cameraError) {
+      cameraError.textContent = message;
       cameraError.classList.remove('hidden');
     }
-    // Fallback: try without exact deviceId and resolution
-    try {
-      st.stream = await getUserMediaWithTimeout({ video: true, audio: !!appSettings.recordAudio });
-      if (videoEl) {
-        videoEl.srcObject = st.stream;
-        videoEl.muted = true; // always mute preview
-      }
-      if (!resolutionRejected && cameraError) cameraError.classList.add('hidden');
-    } catch (err2) {
-      if (cameraError) {
-        cameraError.textContent = t('status.cameraError', err2.message);
-        cameraError.classList.remove('hidden');
-      }
-      setStationStatus(sid, 'idle');
+    setStationStatus(sid, 'idle');
+  }
+
+  // Guard against two stations being configured with the same camera. The
+  // lower-numbered station keeps it; the others show a clear error instead of
+  // silently duplicating the same feed in two cards.
+  if (configuredId) {
+    const myNum = parseInt(sid.replace('station', ''), 10) || 0;
+    const ownerCfg = (appSettings.stations || []).find(c =>
+      c.cameraDeviceId === configuredId &&
+      (parseInt(String(c.id).replace('station', ''), 10) || 0) < myNum
+    );
+    if (ownerCfg) {
+      const ownerLabel = ownerCfg.label || ownerCfg.id;
+      console.warn(`[camera] ${sid}: same camera already assigned to ${ownerCfg.id}`);
+      showCameraError(t('status.cameraDuplicate', ownerLabel));
+      return;
     }
   }
+
+  const audio = !!appSettings.recordAudio;
+  let lastErr = null;
+  let stream = null;
+
+  try {
+    stream = await getUserMediaWithTimeout({
+      video: buildVideoConstraint(true),
+      audio
+    });
+  } catch (err) {
+    lastErr = err;
+    // Relax ONLY the resolution and keep the SAME camera. Never fall back to
+    // the system default camera here: with several stations that silently
+    // shows one camera's feed in two cards (the duplicated-camera bug).
+    // A missing deviceId cannot be fixed by dropping the resolution.
+    if (resStr && cameraFailureKind(err) !== 'notFound') {
+      try {
+        stream = await getUserMediaWithTimeout({
+          video: buildVideoConstraint(false),
+          audio
+        });
+        console.warn(`[camera] ${sid}: resolution ${resStr} unavailable, using camera default`);
+      } catch (err2) {
+        lastErr = err2;
+      }
+    }
+  }
+
+  if (!stream) {
+    const kind = cameraFailureKind(lastErr);
+    const msg = kind === 'notFound'   ? t('status.cameraNotFound')
+              : kind === 'busy'       ? t('status.cameraBusy')
+              : kind === 'resolution' ? t('status.resolutionNotSupported')
+              : t('status.cameraError', (lastErr && lastErr.message) || '');
+    console.warn(`[camera] ${sid}: failed to open ${configuredId ? 'assigned' : 'default'} camera (${lastErr && lastErr.name}/${(lastErr && lastErr.constraint) || ''})`);
+    showCameraError(msg);
+    // Grid/dashboard have no room for a long error, so flash a banner as well.
+    if (configuredId) showGlobalWarning(t('status.cameraStationUnavailable', st.label));
+    return;
+  }
+
+  st.stream = stream;
+  if (videoEl) {
+    videoEl.srcObject = stream;
+    videoEl.muted = true; // always mute preview — audio goes to recording only, not speakers
+  }
+  if (cameraError) cameraError.classList.add('hidden');
 }
 
 // ─── Camera re-init helper ────────────────────────────────────────────────────
