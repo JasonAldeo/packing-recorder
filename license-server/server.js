@@ -734,6 +734,34 @@ app.get('/check-order/:orderId', requireAuth, async (req, res) => {
 });
 
 /**
+ * Mirror a Midtrans notification to the Telegram notifier (separate project).
+ * Best-effort and deliberately NOT awaited: this server's response to Midtrans
+ * must never depend on another service being up. Set QRIS_NOTIFIER_URL to ''
+ * to disable, or to another URL to point elsewhere.
+ */
+function forwardToNotifier(body) {
+  const target =
+    process.env.QRIS_NOTIFIER_URL ??
+    'https://auto-qris-notification-production.up.railway.app/webhooks/midtrans';
+  if (!target) return;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+
+  fetch(target, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'user-agent': 'Veritrans' },
+    body: JSON.stringify(body),
+    signal: controller.signal,
+  })
+    .then((response) => {
+      if (!response.ok) console.warn('[notifier] forward rejected:', response.status);
+    })
+    .catch((error) => console.warn('[notifier] forward failed:', error.message))
+    .finally(() => clearTimeout(timer));
+}
+
+/**
  * POST /midtrans-webhook
  * Midtrans HTTP notification. Verifies signature and stacks license onto user account.
  */
@@ -750,6 +778,10 @@ app.post('/midtrans-webhook', async (req, res) => {
       console.warn('[webhook] Invalid signature for order:', order_id);
       return res.status(403).json({ error: 'Invalid signature.' });
     }
+
+    // Fire-and-forget copy for Telegram alerts. Never awaited, never affects
+    // this response, and only runs for signature-verified notifications.
+    forwardToNotifier(req.body);
 
     const isPaid =
       (transaction_status === 'capture' && fraud_status === 'accept') ||
