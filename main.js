@@ -4,7 +4,8 @@ const path = require('path');
 const fs = require('fs');
 const https = require('https');
 const http = require('http');
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
+const readline = require('readline');
 const crypto = require('crypto');
 const QRCode = require('qrcode');
 const ffmpegPath = require('ffmpeg-static');
@@ -454,6 +455,169 @@ let mainWindow;
 // Map of stationId -> BrowserWindow for station windows
 const stationWindows = new Map();
 
+// ─── Scanner bridge (per-station scanner routing) ─────────────────────────────
+// A small hidden helper process reads Windows Raw Input and emits
+// {"type":"scan","device":"<HID path>","code":"..."} lines on stdout. Pairing a
+// device path to a station lets scans from that scanner route directly to its
+// station, with no station QR. Disabled in multi-window mode (phase 1).
+let scannerBridgeProcess = null;
+let scannerBridgeRestartTimer = null;
+let scannerBridgeStopping = false;
+let scannerBridgeReady = false;
+let scannerBridgeDevices = [];
+let scannerBridgeFocused = false;
+let scannerBridgeInputBlocked = false;
+
+function getScannerBridgeExePath() {
+  let exePath = path.join(__dirname, 'scanner-bridge', 'ScannerBridge.exe');
+  // electron-builder packs code into app.asar; the exe is unpacked next to it.
+  if (app.isPackaged) exePath = exePath.replace('app.asar', 'app.asar.unpacked');
+  return exePath;
+}
+
+function scannerRoutingEnabled() {
+  const settings = loadSettings();
+  return !!settings.scannerRoutingEnabled && !settings.multiWindow;
+}
+
+function sendScannerBridgeStatus() {
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send('scanner-bridge-status', {
+      enabled: scannerRoutingEnabled(),
+      ready: scannerBridgeReady
+    });
+  }
+}
+
+function sendScannerDevices() {
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send('scanner-devices', scannerBridgeDevices.slice());
+  }
+}
+
+function stopScannerBridge() {
+  scannerBridgeStopping = true;
+  if (scannerBridgeRestartTimer) {
+    clearTimeout(scannerBridgeRestartTimer);
+    scannerBridgeRestartTimer = null;
+  }
+  const proc = scannerBridgeProcess;
+  scannerBridgeProcess = null;
+  if (proc) {
+    try { proc.kill(); } catch (_) {}
+  }
+  scannerBridgeReady = false;
+  scannerBridgeDevices = [];
+  sendScannerBridgeStatus();
+}
+
+function startScannerBridge() {
+  if (scannerBridgeProcess) return;
+  scannerBridgeStopping = false;
+  if (scannerBridgeRestartTimer) {
+    clearTimeout(scannerBridgeRestartTimer);
+    scannerBridgeRestartTimer = null;
+  }
+
+  const exePath = getScannerBridgeExePath();
+  if (!fs.existsSync(exePath)) {
+    appendAppLog(`[scanner] bridge exe not found: ${exePath}`);
+    scannerBridgeReady = false;
+    sendScannerBridgeStatus();
+    return;
+  }
+
+  let proc;
+  try {
+    proc = spawn(exePath, [], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (err) {
+    appendAppLog(`[scanner] failed to start bridge: ${err.message}`);
+    scannerBridgeReady = false;
+    sendScannerBridgeStatus();
+    return;
+  }
+
+  scannerBridgeProcess = proc;
+  appendAppLog(`[scanner] bridge started (pid ${proc.pid})`);
+
+  const rl = readline.createInterface({ input: proc.stdout });
+  rl.on('line', (line) => {
+    // Ignore output from a process that has already been replaced/stopped.
+    if (scannerBridgeProcess !== proc) return;
+    let msg;
+    try { msg = JSON.parse(line); } catch (_) { return; }
+
+    if (msg.type === 'ready') {
+      scannerBridgeReady = true;
+      sendScannerBridgeStatus();
+    } else if (msg.type === 'devices') {
+      scannerBridgeDevices = Array.isArray(msg.devices) ? msg.devices : [];
+      sendScannerDevices();
+    } else if (msg.type === 'scan') {
+      // Raw Input is global: ignore scans while the app is not focused or while
+      // a text field is capturing typing, matching the old in-window behaviour.
+      if (!scannerBridgeFocused || scannerBridgeInputBlocked) return;
+      if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+        mainWindow.webContents.send('scanner-scan', {
+          device: String(msg.device || ''),
+          code: String(msg.code || '')
+        });
+      }
+    } else if (msg.type === 'error') {
+      appendAppLog(`[scanner] bridge error: ${msg.message}`);
+    }
+  });
+
+  proc.stderr.on('data', (chunk) => {
+    const text = String(chunk).trim();
+    if (text) appendAppLog(`[scanner] ${text.slice(0, 500)}`);
+  });
+
+  let settled = false;
+  const finish = (reason) => {
+    if (settled) return;
+    settled = true;
+    appendAppLog(`[scanner] bridge stopped (${reason})`);
+    // Only clean up if this is still the active process (a newer one may have
+    // replaced it while this one was exiting).
+    if (scannerBridgeProcess !== proc) return;
+    scannerBridgeProcess = null;
+    scannerBridgeReady = false;
+    scannerBridgeDevices = [];
+    sendScannerBridgeStatus();
+    if (!scannerBridgeStopping && scannerRoutingEnabled()) {
+      scannerBridgeRestartTimer = setTimeout(() => {
+        scannerBridgeRestartTimer = null;
+        startScannerBridge();
+      }, 2000);
+    }
+  };
+
+  proc.on('error', (err) => {
+    appendAppLog(`[scanner] bridge process error: ${err.message}`);
+    finish('error');
+  });
+
+  proc.on('exit', (code) => finish('exit ' + code));
+}
+
+function syncScannerBridge() {
+  if (scannerRoutingEnabled()) startScannerBridge();
+  else if (scannerBridgeProcess) stopScannerBridge();
+}
+
+ipcMain.handle('get-scanner-bridge-state', () => ({
+  enabled: scannerRoutingEnabled(),
+  ready: scannerBridgeReady,
+  devices: scannerBridgeDevices.slice()
+}));
+
+// Renderer tells us when a text field is capturing typing, so raw scanner input
+// is not treated as a barcode while the operator is typing in a form.
+ipcMain.on('scanner-bridge-input-blocked', (event, blocked) => {
+  scannerBridgeInputBlocked = !!blocked;
+});
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
@@ -469,6 +633,12 @@ function createWindow() {
   });
 
   mainWindow.loadFile('index.html');
+
+  // Raw Input sees scans globally; only act on them while the app is focused.
+  scannerBridgeFocused = mainWindow.isFocused();
+  mainWindow.on('focus', () => { scannerBridgeFocused = true; });
+  mainWindow.on('blur',  () => { scannerBridgeFocused = false; });
+  mainWindow.on('show',  () => { scannerBridgeFocused = mainWindow.isFocused(); });
 
   // Forward renderer console output to the main process stdout so diagnostics
   // are visible when the app is launched from a terminal (devTools is disabled).
@@ -551,6 +721,7 @@ app.whenReady().then(() => {
   });
 
   createWindow();
+  syncScannerBridge();
   runAutoDelete();
   purgeEmptyRecordings();
   appendAppLog(`app started v${app.getVersion()} electron=${process.versions.electron}`);
@@ -675,6 +846,10 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('before-quit', () => {
+  stopScannerBridge();
 });
 
 // Ensure videos directory exists
@@ -1064,6 +1239,8 @@ ipcMain.handle('get-settings', () => loadSettings());
 ipcMain.handle('save-settings', (event, patch) => {
   const current = loadSettings();
   saveSettings({ ...current, ...patch });
+  // Scanner routing depends on settings.scannerRoutingEnabled / multiWindow.
+  syncScannerBridge();
 });
 
 // Remove 0-byte leftover recordings (aborted or instantly-stopped recordings).

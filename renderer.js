@@ -30,6 +30,18 @@ let globalWarningTimer = null;
 let currentPlayingPath = null;
 let allRecordings = [];
 
+// Scanner routing bridge state
+let scannerBridgeEnabled = false;
+let scannerBridgeReady = false;
+let scannerBridgeActive = false;
+let scannerAvailableDevices = [];
+let scannerPairingTarget = null;
+let scannerPairingStage = 0;       // 0 = waiting for first scan, 1 = waiting for confirmation
+let scannerPairingDevice = '';
+let scannerPairingFirstAt = 0;
+let scannerClearTarget = null;
+let scannerMissingShown = false;
+
 // Multi-station state: Map of stationId -> station object
 // Single-station mode uses one station with id 'station1'
 const stations = new Map();
@@ -157,6 +169,21 @@ const cameraRenameSaveBtn     = document.getElementById('camera-rename-save-btn'
 const cameraRenameClearBtn    = document.getElementById('camera-rename-clear-btn');
 const cameraRenameCancelBtn   = document.getElementById('camera-rename-cancel-btn');
 const cameraRenameCloseBtn    = document.getElementById('camera-rename-close-btn');
+const scannerRoutingToggle    = document.getElementById('scanner-routing-toggle');
+const scannerRoutingOptions   = document.getElementById('scanner-routing-options');
+const scannerRoutingStatus    = document.getElementById('scanner-routing-status');
+const scannerStationList      = document.getElementById('scanner-station-list');
+const scannerMissingModal     = document.getElementById('scanner-missing-modal');
+const scannerMissingList      = document.getElementById('scanner-missing-list');
+const scannerMissingOkBtn     = document.getElementById('scanner-missing-ok-btn');
+const scannerPairModal        = document.getElementById('scanner-pair-modal');
+const scannerPairTitle        = document.getElementById('scanner-pair-title');
+const scannerPairStatus       = document.getElementById('scanner-pair-status');
+const scannerPairCancelBtn    = document.getElementById('scanner-pair-cancel-btn');
+const scannerClearModal       = document.getElementById('scanner-clear-modal');
+const scannerClearMessage     = document.getElementById('scanner-clear-message');
+const scannerClearOkBtn       = document.getElementById('scanner-clear-ok-btn');
+const scannerClearCancelBtn   = document.getElementById('scanner-clear-cancel-btn');
 const localeSelect         = document.getElementById('locale-select');
 
 // Multi-station DOM
@@ -243,6 +270,32 @@ async function initMainWindow() {
     notifyRecordingState();
     setStationStatus(stationId, 'idle');
   });
+
+  // ── Scanner routing bridge ──────────────────────────────────────────────────
+  initScannerRoutingUI();
+
+  window.electronAPI.onScannerScan((payload) => handleScannerScan(payload));
+  window.electronAPI.onScannerDevices((devices) => {
+    scannerAvailableDevices = Array.isArray(devices) ? devices : [];
+    updateScannerSettingsStatus();
+    scheduleMissingScannerCheck();
+  });
+  window.electronAPI.onScannerBridgeStatus((status) => {
+    scannerBridgeEnabled = !!(status && status.enabled);
+    scannerBridgeReady = !!(status && status.ready);
+    scannerBridgeActive = scannerBridgeEnabled && scannerBridgeReady;
+    updateScannerSettingsStatus();
+    scheduleMissingScannerCheck();
+  });
+  window.electronAPI.getScannerBridgeState().then((state) => {
+    if (!state) return;
+    scannerBridgeEnabled = !!state.enabled;
+    scannerBridgeReady = !!state.ready;
+    scannerBridgeActive = scannerBridgeEnabled && scannerBridgeReady;
+    scannerAvailableDevices = Array.isArray(state.devices) ? state.devices : [];
+    updateScannerSettingsStatus();
+    scheduleMissingScannerCheck();
+  }).catch(() => {});
 }
 
 // ─── Station window init ──────────────────────────────────────────────────────
@@ -736,7 +789,7 @@ function renderTestStationButtons(stationCount, multiStation) {
     const btn = document.createElement('button');
     btn.className = 'test-station-btn';
     btn.dataset.stationNum = i;
-    btn.textContent = `${t('test.stationBtn', i)} [${i}]`;
+    btn.textContent = `${t('test.stationBtn', i)} [Ctrl+${i}]`;
     btn.title = label;
     btn.addEventListener('click', () => {
       if (!appSettings.testMode) return;
@@ -970,6 +1023,411 @@ async function saveCameraAlias(value) {
 function refreshCameraLabels() {
   if (knownCameras.length) populateCameraDropdowns(knownCameras);
   populateDefaultCameraDropdown(knownCameras);
+}
+
+// ─── Scanner routing (per-station scanners) ──────────────────────────────────
+// The main process runs a hidden ScannerBridge.exe that reports every barcode
+// together with the physical device path that typed it. A device path paired to
+// a station routes scans straight to that station, so the operator no longer
+// scans the station QR before every package.
+let scannerMissingCheckTimer = null;
+
+function shortScannerLabel(devicePath) {
+  if (!devicePath || devicePath === '(unknown device)') return 'unknown';
+  const vid = devicePath.match(/VID_([0-9A-F]+)&PID_([0-9A-F]+)/i);
+  const port = devicePath.match(/#[0-9a-f]+&([0-9a-f]+)&0&0000#/i);
+  let label = vid ? vid[1] + ':' + vid[2] : devicePath.slice(-12);
+  if (port) label += ' \u00B7 ' + port[1];
+  return label;
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case '&': return '&amp;';
+      case '<': return '&lt;';
+      case '>': return '&gt;';
+      case '"': return '&quot;';
+      case "'": return '&#39;';
+      default: return ch;
+    }
+  });
+}
+
+function initScannerRoutingUI() {
+  if (scannerRoutingToggle) {
+    scannerRoutingToggle.addEventListener('change', async () => {
+      const enabled = scannerRoutingToggle.checked;
+      await window.electronAPI.saveSettings({ scannerRoutingEnabled: enabled });
+      appSettings.scannerRoutingEnabled = enabled;
+      updateScannerSettingsStatus();
+    });
+  }
+
+  if (scannerMissingOkBtn) {
+    scannerMissingOkBtn.addEventListener('click', () => {
+      if (scannerMissingModal) scannerMissingModal.classList.add('hidden');
+    });
+  }
+  if (scannerMissingModal) {
+    const backdrop = scannerMissingModal.querySelector('.help-modal-backdrop');
+    if (backdrop) backdrop.addEventListener('click', () => scannerMissingModal.classList.add('hidden'));
+  }
+
+  if (scannerPairCancelBtn) scannerPairCancelBtn.addEventListener('click', closeScannerPairing);
+  if (scannerPairModal) {
+    const backdrop = scannerPairModal.querySelector('.help-modal-backdrop');
+    if (backdrop) backdrop.addEventListener('click', closeScannerPairing);
+  }
+
+  if (scannerClearCancelBtn) scannerClearCancelBtn.addEventListener('click', closeScannerClear);
+  if (scannerClearOkBtn) {
+    scannerClearOkBtn.addEventListener('click', async () => {
+      const target = scannerClearTarget;
+      closeScannerClear();
+      if (target) await clearScannerPairing(target);
+    });
+  }
+  if (scannerClearModal) {
+    const backdrop = scannerClearModal.querySelector('.help-modal-backdrop');
+    if (backdrop) backdrop.addEventListener('click', closeScannerClear);
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (scannerMissingModal && !scannerMissingModal.classList.contains('hidden')) {
+      scannerMissingModal.classList.add('hidden');
+    }
+    if (scannerPairModal && !scannerPairModal.classList.contains('hidden')) {
+      closeScannerPairing();
+    }
+    if (scannerClearModal && !scannerClearModal.classList.contains('hidden')) {
+      closeScannerClear();
+    }
+  });
+
+  initScannerInputBlocking();
+}
+
+// Raw Input is global; while a text field is focused the bridge must ignore
+// scans so typing in a form is never treated as a barcode.
+function initScannerInputBlocking() {
+  const sync = () => {
+    const ae = document.activeElement;
+    const editable = !!(ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable));
+    window.electronAPI.setScannerBridgeInputBlocked(editable);
+  };
+  document.addEventListener('focusin', sync);
+  document.addEventListener('focusout', () => setTimeout(sync, 0));
+  sync();
+}
+
+function updateScannerSettingsStatus() {
+  const enabled = !!appSettings.scannerRoutingEnabled;
+  const multiWindow = !!appSettings.multiWindow;
+  const usable = enabled && !multiWindow;
+
+  if (scannerRoutingToggle) {
+    scannerRoutingToggle.checked = enabled;
+    scannerRoutingToggle.disabled = multiWindow;
+  }
+  if (scannerRoutingOptions) scannerRoutingOptions.classList.toggle('hidden', !enabled);
+
+  if (scannerRoutingStatus) {
+    if (multiWindow) {
+      scannerRoutingStatus.textContent = t('scanner.multiWindowUnavailable');
+    } else if (enabled && !scannerBridgeReady) {
+      scannerRoutingStatus.textContent = t('scanner.bridgeOff');
+    } else if (enabled) {
+      scannerRoutingStatus.textContent = t('scanner.bridgeReady');
+    } else {
+      scannerRoutingStatus.textContent = '';
+    }
+    scannerRoutingStatus.classList.toggle('hidden', !enabled && !multiWindow);
+  }
+
+  if (!scannerStationList) return;
+
+  const stationCount = parseInt(appSettings.stationCount, 10) || 1;
+  const stationsCfg = appSettings.stations || [];
+  const devices = appSettings.scannerDevices || {};
+
+  const pairedByStation = {};
+  Object.keys(devices).forEach((dev) => {
+    pairedByStation[devices[dev]] = dev;
+  });
+
+  scannerStationList.innerHTML = '';
+  for (let i = 1; i <= stationCount; i++) {
+    const sid = 'station' + i;
+    const cfg = stationsCfg.find((s) => s.id === sid) || {};
+    const label = cfg.label || ('Station ' + i);
+    const device = pairedByStation[sid] || '';
+    const detected = !!device && scannerAvailableDevices.indexOf(device) !== -1;
+
+    const row = document.createElement('div');
+    row.className = 'scanner-station-row';
+
+    const info = document.createElement('div');
+    info.className = 'scanner-station-info';
+    const title = document.createElement('span');
+    title.className = 'scanner-station-title';
+    title.textContent = 'S' + i + ' \u00B7 ' + label;
+    const detail = document.createElement('span');
+    detail.className = 'scanner-station-detail';
+    if (!device) {
+      detail.textContent = t('scanner.notPaired');
+    } else if (!scannerBridgeReady) {
+      detail.textContent = t('scanner.pairedBridgeOff', shortScannerLabel(device));
+    } else if (detected) {
+      detail.textContent = t('scanner.detected', shortScannerLabel(device));
+    } else {
+      detail.textContent = t('scanner.notDetected', shortScannerLabel(device));
+      detail.classList.add('scanner-detail-warning');
+    }
+    info.appendChild(title);
+    info.appendChild(detail);
+
+    const actions = document.createElement('div');
+    actions.className = 'scanner-station-actions';
+
+    if (device) {
+      // Paired: only Clear is shown. To use a different scanner the operator
+      // clears the pairing first, then pairs again.
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'btn-outline scanner-clear-btn';
+      clearBtn.textContent = t('scanner.clearBtn');
+      clearBtn.addEventListener('click', () => confirmClearScannerPairing(sid));
+      actions.appendChild(clearBtn);
+    } else {
+      const pairBtn = document.createElement('button');
+      pairBtn.type = 'button';
+      pairBtn.className = 'btn-outline';
+      pairBtn.textContent = t('scanner.pairBtn');
+      pairBtn.disabled = !usable || !scannerBridgeReady;
+      pairBtn.addEventListener('click', () => openScannerPairing(sid));
+      actions.appendChild(pairBtn);
+    }
+
+    row.appendChild(info);
+    row.appendChild(actions);
+    scannerStationList.appendChild(row);
+  }
+}
+
+function openScannerPairing(sid) {
+  if (!scannerBridgeReady || !appSettings.scannerRoutingEnabled || appSettings.multiWindow) return;
+
+  scannerPairingTarget = sid;
+  scannerPairingStage = 0;
+  scannerPairingDevice = '';
+  scannerPairingFirstAt = 0;
+  const cfg = (appSettings.stations || []).find((s) => s.id === sid) || {};
+  const label = cfg.label || sid;
+  const num = sid.replace('station', '');
+
+  if (scannerPairTitle) scannerPairTitle.textContent = t('scanner.pairTitle', label);
+  if (scannerPairStatus) {
+    scannerPairStatus.textContent = t('scanner.waiting', num);
+    scannerPairStatus.className = 'scanner-pair-status';
+  }
+  if (scannerPairModal) {
+    scannerPairModal.classList.remove('hidden');
+    // Move focus off the Pair button; otherwise the scanner's Enter re-clicks it.
+    const card = scannerPairModal.querySelector('.warn-modal-card');
+    if (card) card.focus();
+  }
+}
+
+function closeScannerPairing() {
+  scannerPairingTarget = null;
+  scannerPairingStage = 0;
+  scannerPairingDevice = '';
+  scannerPairingFirstAt = 0;
+  if (scannerPairModal) scannerPairModal.classList.add('hidden');
+}
+
+function confirmClearScannerPairing(sid) {
+  const cfg = (appSettings.stations || []).find((s) => s.id === sid) || {};
+  const label = cfg.label || sid;
+  scannerClearTarget = sid;
+  if (scannerClearMessage) scannerClearMessage.textContent = t('scanner.clearConfirmBody', label);
+  if (scannerClearModal) {
+    scannerClearModal.classList.remove('hidden');
+    if (scannerClearCancelBtn) scannerClearCancelBtn.focus();
+  }
+}
+
+function closeScannerClear() {
+  scannerClearTarget = null;
+  if (scannerClearModal) scannerClearModal.classList.add('hidden');
+}
+
+async function handlePairingScan(device, code) {
+  const target = scannerPairingTarget;
+  if (!target) return;
+
+  const num = target.replace('station', '');
+  const expected = STATION_QR_PREFIX + num;
+
+  if (!device || device === '(unknown device)') {
+    if (scannerPairStatus) scannerPairStatus.textContent = t('scanner.unknownDevice');
+    return;
+  }
+
+  // First scan: remember the device. Second scan from the SAME device confirms
+  // that its path is stable enough to pair.
+  if (scannerPairingStage === 0) {
+    if (code !== expected) {
+      if (scannerPairStatus) scannerPairStatus.textContent = t('scanner.wrongCode', code, num);
+      return;
+    }
+    scannerPairingStage = 1;
+    scannerPairingDevice = device;
+    scannerPairingFirstAt = Date.now();
+    if (scannerPairStatus) scannerPairStatus.textContent = t('scanner.confirmScan', num);
+    return;
+  }
+
+  if (code !== expected) {
+    scannerPairingStage = 0;
+    scannerPairingDevice = '';
+    scannerPairingFirstAt = 0;
+    if (scannerPairStatus) scannerPairStatus.textContent = t('scanner.wrongCode', code, num);
+    return;
+  }
+  if (device !== scannerPairingDevice) {
+    scannerPairingStage = 0;
+    scannerPairingDevice = '';
+    scannerPairingFirstAt = 0;
+    if (scannerPairStatus) scannerPairStatus.textContent = t('scanner.differentDevice', num);
+    return;
+  }
+  if (Date.now() - scannerPairingFirstAt < 700) {
+    // Almost certainly the same trigger being read twice, not a second scan.
+    if (scannerPairStatus) scannerPairStatus.textContent = t('scanner.confirmScan', num);
+    return;
+  }
+
+  const devices = Object.assign({}, appSettings.scannerDevices || {});
+  Object.keys(devices).forEach((key) => {
+    if (devices[key] === target || key === device) delete devices[key];
+  });
+  devices[device] = target;
+
+  await window.electronAPI.saveSettings({ scannerDevices: devices });
+  appSettings.scannerDevices = devices;
+  scannerPairingStage = 0;
+  scannerPairingDevice = '';
+  scannerPairingFirstAt = 0;
+  scannerMissingShown = false;
+
+  if (scannerAvailableDevices.indexOf(device) === -1) {
+    scannerAvailableDevices.push(device);
+  }
+  if (scannerMissingModal) scannerMissingModal.classList.add('hidden');
+
+  if (scannerPairStatus) scannerPairStatus.textContent = t('scanner.paired');
+  setTimeout(() => {
+    closeScannerPairing();
+    updateScannerSettingsStatus();
+  }, 700);
+}
+
+async function clearScannerPairing(sid) {
+  const devices = Object.assign({}, appSettings.scannerDevices || {});
+  Object.keys(devices).forEach((key) => {
+    if (devices[key] === sid) delete devices[key];
+  });
+  await window.electronAPI.saveSettings({ scannerDevices: devices });
+  appSettings.scannerDevices = devices;
+  scannerMissingShown = false;
+  updateScannerSettingsStatus();
+}
+
+function handleScannerScan(payload) {
+  if (!payload) return;
+  const code = String(payload.code || '').trim();
+  const device = String(payload.device || '');
+  if (!code) return;
+
+  if (scannerPairingTarget) {
+    handlePairingScan(device, code);
+    return;
+  }
+
+  if (!scannerBridgeActive) return;
+
+  logClient(`scan captured (device ${shortScannerLabel(device)}): ${JSON.stringify(code)}`);
+
+  if (URL_SCAN_RE.test(code)) {
+    logClient(`scan rejected (link, not a waybill): ${JSON.stringify(code)}`);
+    showGlobalWarning(t('status.scanNotWaybill'));
+    return;
+  }
+
+  // Station QR codes keep their global meaning (arm / cancel / stop).
+  if (code.startsWith(STATION_QR_PREFIX)) {
+    routeBarcode(code);
+    return;
+  }
+
+  const sid = (appSettings.scannerDevices || {})[device];
+  if (sid && stations.has(sid)) {
+    // A scan proves the device is connected now; refresh its settings status.
+    if (scannerAvailableDevices.indexOf(device) === -1) {
+      scannerAvailableDevices.push(device);
+      updateScannerSettingsStatus();
+      maybeShowMissingScanners();
+    }
+    // Direct station routing: the station's own state decides start vs stop.
+    handleCodeForStation(sid, code);
+  } else {
+    // Unpaired scanner: keep the normal armed/QR flow.
+    routeBarcode(code);
+  }
+}
+
+function maybeShowMissingScanners() {
+  if (!scannerBridgeActive) return;
+  if (!appSettings.scannerRoutingEnabled || appSettings.multiWindow) return;
+  if (!scannerAvailableDevices.length) return;
+
+  const devices = appSettings.scannerDevices || {};
+  const pairs = Object.keys(devices);
+  if (!pairs.length) return;
+
+  const missing = [];
+  pairs.forEach((devicePath) => {
+    if (scannerAvailableDevices.indexOf(devicePath) !== -1) return;
+    const sid = devices[devicePath];
+    const cfg = (appSettings.stations || []).find((s) => s.id === sid);
+    missing.push(cfg && cfg.label ? cfg.label : sid);
+  });
+
+  if (!missing.length) {
+    // All paired scanners are connected again: clear the warning state and close
+    // the popup if it is still on screen.
+    scannerMissingShown = false;
+    if (scannerMissingModal) scannerMissingModal.classList.add('hidden');
+    return;
+  }
+  if (scannerMissingShown) return;
+
+  scannerMissingShown = true;
+  if (scannerMissingList) {
+    scannerMissingList.innerHTML = missing.map((label) => '<li>' + escapeHtml(label) + '</li>').join('');
+  }
+  if (scannerMissingModal) scannerMissingModal.classList.remove('hidden');
+}
+
+function scheduleMissingScannerCheck() {
+  clearTimeout(scannerMissingCheckTimer);
+  scannerMissingCheckTimer = setTimeout(() => {
+    scannerMissingCheckTimer = null;
+    maybeShowMissingScanners();
+  }, 4000);
 }
 
 
@@ -1371,6 +1829,15 @@ function updateDashboardWindowButton(sid, isOpen) {
 // ─── Scanner routing ──────────────────────────────────────────────────────────
 // Global keydown listener — routes to the right station
 document.addEventListener('keydown', (e) => {
+  // While the scanner pairing / clear confirmation modal is open, the scanner's
+  // Enter must not activate the still-focused button behind the modal (that
+  // used to re-open the Pair dialog and reset the two-scan confirmation).
+  if (e.key === 'Enter' && (scannerPairingTarget ||
+      (scannerClearModal && !scannerClearModal.classList.contains('hidden')))) {
+    e.preventDefault();
+    return;
+  }
+
   const ae = document.activeElement;
   if (ae) {
     const editable = ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable;
@@ -1380,9 +1847,12 @@ document.addEventListener('keydown', (e) => {
     }
   }
 
-  // ── Test mode: digit keys 1–5 simulate STATION:X QR scans ──────────────────
-  if (appSettings.testMode && appSettings.multiStation && /^[1-6]$/.test(e.key)) {
-    const num = parseInt(e.key, 10);
+  // ── Test mode: Ctrl+1–6 simulate STATION:X QR scans ────────────────────────
+  // A modifier is required so digits inside a real barcode scan can never arm a
+  // station (e.g. "SPXID06126166588C" contains 1 and 2).
+  if (appSettings.testMode && appSettings.multiStation && e.ctrlKey && !e.altKey && !e.shiftKey &&
+      /^Digit[1-6]$/.test(e.code || '')) {
+    const num = parseInt(e.code.slice(5), 10);
     if (num <= (parseInt(appSettings.stationCount, 10) || 1)) {
       const qrCode = `${STATION_QR_PREFIX}${num}`;
       if (stationWindowId) {
@@ -1400,6 +1870,10 @@ document.addEventListener('keydown', (e) => {
     clearTimeout(barcodeTimeout);
     barcodeTimeout = null;
     if (code.length > 0) {
+      // The scanner bridge is the single source of barcode input while it runs:
+      // it routes paired devices directly and sends unpaired scans through
+      // routeBarcode. Skipping here prevents every scan being handled twice.
+      if (scannerBridgeActive) return;
       if (code.length < MIN_BARCODE_LENGTH) {
         logClient(`scan rejected (too short ${code.length}): ${JSON.stringify(code)}`);
         showGlobalWarning(t('status.scanTooShort', code.length));
@@ -2166,6 +2640,7 @@ function applyTranslations() {
   }
 
   renderRecordingsList();
+  updateScannerSettingsStatus();
 }
 
 // ─── License / Auth ───────────────────────────────────────────────────────────
@@ -3087,6 +3562,9 @@ function renderStationConfigArea(count, settings) {
       openCameraRename(camSel.value, cameraDisplayLabel(camSel.value));
     });
   });
+
+  // Station labels may have changed; refresh the scanner pairing rows too.
+  updateScannerSettingsStatus();
 }
 
 if (multiStationToggle) {
@@ -3142,6 +3620,7 @@ if (saveStationsBtn) {
       multiStation, stationCount, multiWindow, armedTimeoutSecs, stations: stations_cfg
     });
     appSettings = await window.electronAPI.getSettings();
+    updateScannerSettingsStatus();
 
     if (saveStationsStatus) {
       saveStationsStatus.textContent = t('settings.stationsSaved');

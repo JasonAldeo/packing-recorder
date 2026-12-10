@@ -14,6 +14,7 @@ This repo has two separate `package.json` files that must be managed independent
 ### Electron app (root)
 ```
 npm start       # launch app (electron .)  — no watch/hot-reload
+npm run build:scanner-bridge  # rebuild ScannerBridge.exe only after changing its .cs
 npm run dist    # build Windows installer (electron-builder --win --x64) → dist/
 ```
 
@@ -144,6 +145,19 @@ Do not remove `i18n.js` or `print-stations.html` — both are required at runtim
 - `cameraFailureKind()` distinguishes `OverconstrainedError` constraint `deviceId` (camera not found — the saved `deviceId` went stale) from a resolution failure, and `NotReadableError` (busy / USB bandwidth).
 - `deviceId` is stable across restarts within the same `userData` profile but **changes if the camera is replugged into a different USB port**, so aliases are best-effort and the numbered label is the fallback.
 
+## Scanner routing (beta)
+
+- Opt-in via **Settings → Scanner Routing (Beta)** (`settings.scannerRoutingEnabled`, default off). Single-window/station-grid mode only for now; `syncScannerBridge()` refuses to start it when `settings.multiWindow` is true.
+- `scanner-bridge/ScannerBridge.exe` is a small C# Raw Input helper. Build with `npm run build:scanner-bridge` (uses the Windows `csc.exe`; no Visual Studio). `main.js` spawns it hidden and reads JSON lines from stdout:
+  `{"type":"ready"}`, `{"type":"devices","devices":[...]}`, `{"type":"scan","device":"\\\\?\\HID#...","code":"..."}`.
+- Raw Input with `RIDEV_INPUTSINK` reports the physical HID **device interface path** per keystroke — information the DOM cannot provide. The helper assembles barcodes per device and emits only fast, plausible-length sequences, so normal typing is ignored.
+- Pairing: the operator picks a station in Settings and scans `STATION:N` **twice with the same scanner**. The first scan records the device path; the second (≥700 ms later, same device and code) confirms it. Mismatch resets the flow. The device path is stored in `settings.scannerDevices` (`devicePath → stationId`). When paired, every scan from that device calls `handleCodeForStation(stationId, code)` directly: no station QR, no armed state. Unpaired devices still use `routeBarcode` (the old armed/QR flow). Removing a pairing asks for confirmation (`#scanner-clear-modal`).
+- **The device path is tied to the USB port** when the scanner has no USB serial number (`#7&...&0&0000#`). Same port = same path after replug; another port = a new path. Tell users to label the ports and not move scanners. Scanners with a serial keep their identity across ports.
+- While the bridge is running it is the **single source of barcode input**: the renderer's DOM `Enter` handler returns early when `scannerBridgeActive` to avoid double handling.
+- Raw Input is global, so `main.js` forwards a scan only while **the main window is focused** (`scannerBridgeFocused`) and **no text field is focused** (`scanner-bridge-input-blocked`, reported by the renderer on `focusin`/`focusout`). This mirrors the old in-window keydown behaviour and stops form typing or scans meant for another app from starting recordings.
+- Missing paired device: the helper re-enumerates keyboards every 1.5 s and re-emits `devices` when the set changes, so unplug/port moves are detected live. A **USB receiver dongle stays enumerated while the handheld sleeps**, so battery-saving 2.4 GHz wireless scanners do not trigger false warnings; a Bluetooth HID that removes itself on sleep would. `#scanner-missing-modal` lists the missing stations with an OK button (once per missing episode; it resets after all paired scanners are detected again), and each Settings row shows "not detected". A scan from a paired device marks it detected again (self-heal).
+- Packaging: `scanner-bridge/ScannerBridge.exe` is **committed** (verified clean by Microsoft/Defender on VirusTotal) and is listed in `build.files` and `asarUnpack`. CI does **not** rebuild it — rebuilding changes the hash and invalidates the VirusTotal result. Rebuild only with `npm run build:scanner-bridge` after changing the helper source, then re-scan on VirusTotal and commit the new exe. In packaged apps the spawn path is mapped from `app.asar` to `app.asar.unpacked`.
+
 ## Multi-window mode (dashboard)
 
 Three rendering modes controlled by `settings.multiStation` + `settings.multiWindow`:
@@ -195,7 +209,7 @@ The dashboard is the **single source of truth** for armed state and routing. Sta
 
 - Replaces camera with a simulated fake stream (`createFakeStream()`).
 - Test panel shows simulate scan input, simulate manual scan button, and station QR simulation buttons (multi-station only).
-- Digit keys `1`–`6` simulate `STATION:X` QR scans — gated behind `testMode && multiStation`.
+- Digit keys require **Ctrl**: `Ctrl+1`–`Ctrl+6` simulate `STATION:X` QR scans — gated behind `testMode && multiStation`. The modifier is mandatory so digits inside a real barcode scan can never arm a station (a waybill containing `1`/`2` used to arm Station 1/2 during a scan when Test Mode was on).
 - In station windows, all test controls relay via `relayScan` instead of calling `routeBarcode` locally.
 - `initTestControls()` must be called in both `initStations()` (main window) and `initAsStationWindow()` (station windows).
 

@@ -2153,6 +2153,106 @@ body {
   opacity: 0.88;
 }
 
+/* ── Scanner routing (beta) ─────────────────────────────────────────────── */
+.scanner-routing-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.scanner-station-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scanner-station-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.scanner-station-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.scanner-station-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.scanner-station-detail {
+  font-size: 0.78rem;
+  color: #64748b;
+  word-break: break-all;
+}
+
+.scanner-station-detail.scanner-detail-warning {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.scanner-station-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.scanner-station-actions .btn-outline {
+  padding: 6px 12px;
+  font-size: 0.8rem;
+}
+
+.scanner-station-actions .btn-outline:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.scanner-station-actions .scanner-clear-btn {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.scanner-station-actions .scanner-clear-btn:hover:not(:disabled) {
+  border-color: #fca5a5;
+  background: #fee2e2;
+}
+
+.scanner-pair-status {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #3b5bdb;
+  min-height: 20px;
+  word-break: break-word;
+}
+
+#scanner-pair-modal .warn-modal-card:focus,
+#scanner-clear-modal .warn-modal-card:focus {
+  outline: none;
+}
+
+.scanner-missing-list {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+  font-size: 0.85rem;
+  color: #334155;
+}
+
+.scanner-missing-list li {
+  margin: 2px 0;
+}
+
 .setting-warning {
   font-size: 0.82rem;
   font-weight: 500;

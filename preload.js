@@ -49,6 +49,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Dashboard listens for station events from station windows
   onStationEvent:        (cb)                       => ipcRenderer.on('station-event', (_, payload) => cb(payload)),
 
+  // ─── Scanner routing bridge ────────────────────────────────────────────────
+  getScannerBridgeState: ()                        => ipcRenderer.invoke('get-scanner-bridge-state'),
+  onScannerScan:         (cb)                       => ipcRenderer.on('scanner-scan', (_, payload) => cb(payload)),
+  onScannerDevices:      (cb)                       => ipcRenderer.on('scanner-devices', (_, devices) => cb(devices)),
+  onScannerBridgeStatus: (cb)                       => ipcRenderer.on('scanner-bridge-status', (_, status) => cb(status)),
+  setScannerBridgeInputBlocked: (blocked)           => ipcRenderer.send('scanner-bridge-input-blocked', blocked),
+
   // ─── License / Auth ────────────────────────────────────────────────────────
   getLicenseStatus:      ()                         => ipcRenderer.invoke('get-license-status'),
   register:              (opts)                     => ipcRenderer.invoke('register', opts),

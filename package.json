@@ -9,7 +9,8 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win --x64"
+    "dist": "electron-builder --win --x64",
+    "build:scanner-bridge": "powershell -ExecutionPolicy Bypass -File scanner-bridge/build.ps1"
   },
   "build": {
     "appId": "com.packingrecorder.app",
@@ -29,7 +30,11 @@
       "videos/",
       "voices/**",
       "fonts/**",
+      "scanner-bridge/ScannerBridge.exe",
       "node_modules/ffmpeg-static/**"
+    ],
+    "asarUnpack": [
+      "scanner-bridge/**"
     ],
     "win": {
       "target": [
