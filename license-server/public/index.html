@@ -438,6 +438,19 @@
       color: var(--dark);
       margin-bottom: 6px;
     }
+    .feature-new {
+      display: inline-block;
+      font-size: 0.58rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #1e293b;
+      background: #fbbf24;
+      border-radius: 999px;
+      padding: 2px 7px;
+      vertical-align: middle;
+      margin-left: 6px;
+    }
     .feature-desc {
       font-size: 0.85rem;
       color: var(--light);
@@ -927,8 +940,58 @@
     .multistation-section .section-title { color: #fff; }
     .multistation-section .section-sub   { color: #94a3b8; }
 
+    /* Demo mode toggle */
+    .ms-mode-toggle {
+      display: inline-flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      padding: 4px;
+      margin: 20px auto 24px;
+      background: rgba(30,41,59,0.75);
+      border: 1px solid rgba(148,163,184,0.2);
+      border-radius: 12px;
+    }
+    .ms-mode-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: #94a3b8;
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.2s, color 0.2s;
+    }
+    .ms-mode-btn:hover { color: #e2e8f0; }
+    .ms-mode-btn.active {
+      background: #3b5bdb;
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(59,91,219,0.35);
+    }
+    .ms-mode-tag {
+      font-size: 0.6rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(148,163,184,0.18);
+      color: #cbd5e1;
+    }
+    .ms-mode-btn.active .ms-mode-tag { background: rgba(255,255,255,0.18); color: #fff; }
+    .ms-mode-tag.ms-mode-tag-new,
+    .ms-mode-btn.active .ms-mode-tag.ms-mode-tag-new {
+      background: #fbbf24;
+      color: #1e293b;
+    }
+
     .ms-demo-wrap {
-      margin-top: 52px;
+      margin-top: 28px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -1174,6 +1237,19 @@
       opacity: 0.5;
       transition: opacity 0.15s;
     }
+    /* Paired scanner chips (Scanner Routing mode) */
+    .ms-qr-chip.ms-chip-scanner {
+      border-color: rgba(74,222,128,0.35);
+      background: rgba(34,197,94,0.10);
+      color: #86efac;
+    }
+    .ms-qr-chip.ms-chip-scanner svg { opacity: 0.9; }
+    .ms-chip-paired {
+      margin-left: 2px;
+      color: #4ade80;
+      font-size: 0.78rem;
+      font-weight: 800;
+    }
     /* scanning flash state */
     .ms-qr-chip.ms-chip-scanning {
       border-color: rgba(129,140,248,0.7);
@@ -1206,6 +1282,13 @@
       font-size: 0.72rem;
       color: #475569;
       margin-top: -4px;
+    }
+    .ms-beta-note {
+      font-size: 0.7rem;
+      color: #64748b;
+      max-width: 620px;
+      margin: 6px auto 0;
+      line-height: 1.5;
     }
 
     /* ── Post-download banner ── */
@@ -1411,8 +1494,8 @@
       </div>
       <div class="feature-card">
         <div class="feature-icon"><img src="/icons/multi-stations-icon.svg" alt="Multi stasiun packing"></div>
-        <div class="feature-title" data-i18n="feat4.title">Multi-Stasiun</div>
-        <div class="feature-desc" data-i18n="feat4.desc">Rekam di hingga 6 stasiun packing sekaligus dalam satu aplikasi. Setiap stasiun berjalan independen.</div>
+        <div class="feature-title"><span data-i18n="feat4.title">Multi-Stasiun</span> <span class="feature-new" data-i18n="features.new">Baru</span></div>
+        <div class="feature-desc" data-i18n="feat4.desc">Rekam di hingga 6 stasiun packing sekaligus. Dengan Routing Scanner (Beta), scan resi langsung memulai rekaman tanpa scan QR stasiun.</div>
       </div>
       <div class="feature-card">
         <div class="feature-icon"><img src="/icons/offline-cloud-icon.svg" alt="Rekaman tersimpan offline"></div>
@@ -1472,6 +1555,17 @@
     <h2 class="section-title" data-i18n="ms.title">Rekam 6 stasiun sekaligus</h2>
     <p class="section-sub" style="margin:0 auto 0;" data-i18n="ms.sub">Setiap stasiun berjalan independen — scan di satu stasiun tidak mempengaruhi stasiun lain.</p>
 
+    <div class="ms-mode-toggle" role="group" aria-label="Demo mode">
+      <button type="button" class="ms-mode-btn" data-ms-mode="qr" aria-pressed="false">
+        <span data-i18n="ms.modeQr">QR Stasiun</span>
+      </button>
+      <button type="button" class="ms-mode-btn active" data-ms-mode="scanner" aria-pressed="true">
+        <span data-i18n="ms.modeScanner">Routing Scanner</span>
+        <span class="ms-mode-tag" data-i18n="ms.beta">Beta</span>
+        <span class="ms-mode-tag ms-mode-tag-new" data-i18n="ms.new">Baru</span>
+      </button>
+    </div>
+
     <div class="ms-demo-wrap">
 
       <div class="ms-scanner-bar">
@@ -1484,18 +1578,21 @@
         <!-- cards injected by JS -->
       </div>
 
-      <!-- QR station chips -->
-      <p class="ms-qr-label" data-i18n="ms.qrLabel">Scan QR stasiun untuk mengaktifkan stasiun, lalu scan barcode resi untuk mulai — scan barcode yang sama lagi untuk berhenti</p>
+      <!-- QR / paired-scanner chips -->
+      <p class="ms-qr-label hidden" id="ms-hint-qr" data-i18n="ms.qrLabel">Scan QR stasiun untuk mengaktifkan stasiun, lalu scan barcode resi untuk mulai — scan barcode yang sama lagi untuk berhenti</p>
+      <p class="ms-qr-label" id="ms-hint-scanner" data-i18n="ms.scannerHint">Setiap scanner dipasangkan ke stasiunnya — scan resi untuk mulai, scan lagi untuk berhenti. Tanpa perlu scan QR stasiun.</p>
       <div class="ms-qr-row" id="ms-qr-row">
         <!-- chips injected by JS -->
       </div>
 
       <div class="ms-legend">
         <div class="ms-legend-item"><div class="ms-legend-dot idle"></div> <span data-i18n="ms.legend.idle">Idle</span></div>
-        <div class="ms-legend-item"><div class="ms-legend-dot armed"></div> <span data-i18n="ms.legend.armed">Menunggu</span></div>
+        <div class="ms-legend-item hidden" id="ms-legend-armed"><div class="ms-legend-dot armed"></div> <span data-i18n="ms.legend.armed">Menunggu</span></div>
         <div class="ms-legend-item"><div class="ms-legend-dot recording"></div> <span data-i18n="ms.legend.recording">Merekam</span></div>
         <div class="ms-legend-item"><div class="ms-legend-dot done"></div> <span data-i18n="ms.legend.done">Selesai</span></div>
       </div>
+
+      <p class="ms-beta-note" id="ms-beta-note" data-i18n="ms.betaNote">Routing Scanner bersifat opsional dan belum tersedia di mode Multi-Window. Jangan pindahkan scanner dari port USB-nya.</p>
     </div>
   </div>
 </section>
@@ -1764,6 +1861,7 @@
       'hero.pricingBtn':        'Lihat Harga',
       'hero.note':              'Gratis 14 hari \u00b7 Daftar akun gratis',
       'features.label':         'Fitur',
+      'features.new':           'Baru',
       'features.title':         'Semua yang kamu butuhkan',
       'features.sub':           'Dirancang untuk gudang yang sibuk \u2014 cepat, andal, dan mudah digunakan oleh siapa saja.',
       'feat1.title':            'Rekam Otomatis via Barcode',
@@ -1773,7 +1871,7 @@
       'feat3.title':            'Ekspor ke MP4',
       'feat3.desc':             'Simpan rekaman sebagai file MP4 untuk dikirim ke marketplace atau pihak ekspedisi sebagai bukti.',
       'feat4.title':            'Multi-Stasiun',
-      'feat4.desc':             'Rekam di hingga 6 stasiun packing sekaligus dalam satu aplikasi. Setiap stasiun berjalan independen.',
+      'feat4.desc':             'Rekam di hingga 6 stasiun packing sekaligus. Dengan Routing Scanner (Beta), scan resi langsung memulai rekaman tanpa scan QR stasiun.',
       'feat5.title':            'Rekaman Tersimpan Offline',
       'feat5.desc':             'Rekaman tersimpan langsung di komputer kamu — tidak dikirim ke cloud. Koneksi internet dibutuhkan setiap 1 jam saat masa trial.',
       'feat6.title':            'Lisensi Berbasis Akun',
@@ -1787,6 +1885,12 @@
       'ms.sub':                'Setiap stasiun berjalan independen — scan di satu stasiun tidak mempengaruhi stasiun lain.',
       'ms.scannerLabel':       'Barcode scanner aktif',
       'ms.qrLabel':            'Scan QR stasiun untuk mengaktifkan stasiun, lalu scan barcode resi untuk mulai — scan barcode yang sama lagi untuk berhenti',
+      'ms.modeQr':             'QR Stasiun',
+      'ms.modeScanner':        'Routing Scanner',
+      'ms.beta':               'Beta',
+      'ms.new':                'Baru',
+      'ms.scannerHint':        'Setiap scanner dipasangkan ke stasiunnya — scan resi untuk mulai, scan lagi untuk berhenti. Tanpa perlu scan QR stasiun.',
+      'ms.betaNote':           'Routing Scanner bersifat opsional dan belum tersedia di mode Multi-Window. Jangan pindahkan scanner dari port USB-nya.',
       'ms.legend.idle':        'Idle',
       'ms.legend.armed':       'Menunggu',
       'ms.legend.recording':   'Merekam',
@@ -1884,6 +1988,7 @@
       'hero.pricingBtn':        'See Pricing',
       'hero.note':              'Free for 14 days \u00b7 Free account required',
       'features.label':         'Features',
+      'features.new':           'New',
       'features.title':         'Everything you need',
       'features.sub':           'Built for busy warehouses \u2014 fast, reliable, and easy for anyone to use.',
       'feat1.title':            'Auto-record via Barcode',
@@ -1893,7 +1998,7 @@
       'feat3.title':            'Export to MP4',
       'feat3.desc':             'Save recordings as MP4 files to send to marketplaces or couriers as proof of packing.',
       'feat4.title':            'Multi-station Support',
-      'feat4.desc':             'Record at up to 6 packing stations simultaneously in a single app. Each station runs independently.',
+      'feat4.desc':             'Record at up to 6 packing stations simultaneously. With Scanner Routing (Beta), scanning a waybill starts recording without scanning the station QR.',
       'feat5.title':            'Recordings Saved Offline',
       'feat5.desc':             'Recordings are saved directly to your computer — not sent to the cloud. An internet connection is required every hour during the trial.',
       'feat6.title':            'Account-based License',
@@ -1907,6 +2012,12 @@
       'ms.sub':                'Each station runs independently — scanning at one station has no effect on the others.',
       'ms.scannerLabel':       'Barcode scanner active',
       'ms.qrLabel':            'Scan a station QR to arm it, then scan the waybill barcode to start — scan the same barcode again to stop',
+      'ms.modeQr':             'Station QR',
+      'ms.modeScanner':        'Scanner Routing',
+      'ms.beta':               'Beta',
+      'ms.new':                'New',
+      'ms.scannerHint':        'Each scanner is paired with its station — scan a waybill to start, scan it again to stop. No station QR needed.',
+      'ms.betaNote':           'Scanner Routing is optional and not yet available in Multi-Window mode. Keep each scanner in its USB port.',
       'ms.legend.idle':        'Idle',
       'ms.legend.armed':       'Waiting',
       'ms.legend.recording':   'Recording',
@@ -2248,9 +2359,16 @@
     const lastScanEl = document.getElementById('ms-last-scan');
     if (!grid) return;
 
+    // Demo mode: 'scanner' (paired scanners, no station QR) or 'qr' (classic).
+    let demoMode = 'scanner';
+    let generation = 0;
+
     // QR icon SVG (inline)
     const QR_SVG = `<svg viewBox="0 0 24 24" fill="currentColor">
       <path d="M3 3h7v7H3V3zm1 1v5h5V4H4zm1 1h3v3H5V5zm9-2h7v7h-7V3zm1 1v5h5V4h-5zm1 1h3v3h-3V5zM3 14h7v7H3v-7zm1 1v5h5v-5H4zm1 1h3v3H5v-3zm8-1h2v2h-2v-2zm2 2h2v2h-2v-2zm-2 2h2v2h-2v-2zm4-4h2v2h-2v-2zm-2 4h2v2h-2v-2zm2 2h2v2h-2v-2zm2-6h2v2h-2v-2z"/>
+    </svg>`;
+    const SCANNER_SVG = `<svg viewBox="0 0 24 24" fill="currentColor">
+      <path d="M2 5h2v14H2V5zm3 0h1v14H5V5zm2 0h3v14H7V5zm4 0h1v14h-1V5zm2 0h3v14h-3V5zm4 0h1v14h-1V5zm2 0h2v14h-2V5z"/>
     </svg>`;
 
     // Build DOM cards
@@ -2270,14 +2388,28 @@
       grid.appendChild(card);
     });
 
-    // Build QR chips
+    // Build chips (QR or paired-scanner, depending on mode)
     if (qrRow) {
       stations.forEach(s => {
         const chip = document.createElement('div');
         chip.className = 'ms-qr-chip';
         chip.id = `ms-chip-${s.id}`;
-        chip.innerHTML = `${QR_SVG}<span>Station ${s.id}</span>`;
         qrRow.appendChild(chip);
+      });
+    }
+
+    function renderChips() {
+      if (!qrRow) return;
+      stations.forEach(s => {
+        const chip = document.getElementById(`ms-chip-${s.id}`);
+        if (!chip) return;
+        if (demoMode === 'scanner') {
+          chip.className = 'ms-qr-chip ms-chip-scanner';
+          chip.innerHTML = `${SCANNER_SVG}<span>Station ${s.id}</span><span class="ms-chip-paired" aria-hidden="true">&#10003;</span>`;
+        } else {
+          chip.className = 'ms-qr-chip';
+          chip.innerHTML = `${QR_SVG}<span>Station ${s.id}</span>`;
+        }
       });
     }
 
@@ -2359,13 +2491,13 @@
       s.state   = 'recording';
       s.elapsed = 0;
       s.code    = randomCode();
-      if (lastScanEl) lastScanEl.textContent = s.code;
+      if (lastScanEl) lastScanEl.textContent = demoMode === 'scanner' ? `S${s.id} \u00B7 ${s.code}` : s.code;
       renderStation(s);
     }
 
     // STATION:X scanned while station is recording → stop and save.
     function stopRecording(s) {
-      if (lastScanEl) lastScanEl.textContent = `STATION:${s.id}`;
+      if (lastScanEl) lastScanEl.textContent = demoMode === 'scanner' ? `S${s.id} \u00B7 \u2713` : `STATION:${s.id}`;
       s.state = 'done';
       renderStation(s);
       // "done" flash for 1800ms then back to idle (mirrors saveStationRecording)
@@ -2408,31 +2540,50 @@
       return idle[Math.floor(Math.random() * idle.length)];
     }
 
-    function scheduleNextArm() {
+    function scheduleNextScan() {
+      const g = generation;
       const pause = 1500 + Math.random() * 1500;
       setTimeout(() => {
+        if (g !== generation) return;
         const s = pickIdleStation();
-        if (!s) { scheduleNextArm(); return; }
+        if (!s) { scheduleNextScan(); return; }
 
-        // Step 1: flash STATION:X chip → arm
-        flashChip(s.id, () => {
-          armStation(s);
-
-          // Step 2: ~1s later scan shipping barcode → start recording
-          const barcodeDelay = 900 + Math.random() * 600;
-          setTimeout(() => {
-            if (s.state !== 'armed') { scheduleNextArm(); return; }
+        if (demoMode === 'scanner') {
+          // Paired scanner: a waybill scan starts the station directly.
+          flashChip(s.id, () => {
+            if (g !== generation || s.state !== 'idle') { scheduleNextScan(); return; }
             startRecording(s);
+            scheduleNextScan();
 
-            // Step 3: schedule next station arm now (concurrent recording)
-            scheduleNextArm();
-
-            // Step 4: after 5–10s, flash STATION:X chip again → stop recording
             const recDuration = 5000 + Math.random() * 5000;
             setTimeout(() => {
-              if (s.state !== 'recording') return;
+              if (g !== generation || s.state !== 'recording') return;
               flashChip(s.id, () => {
-                if (s.state !== 'recording') return;
+                if (g !== generation || s.state !== 'recording') return;
+                stopRecording(s);
+              });
+            }, recDuration);
+          });
+          return;
+        }
+
+        // Classic station-QR flow: flash QR chip → arm → scan → record.
+        flashChip(s.id, () => {
+          if (g !== generation) return;
+          armStation(s);
+
+          const barcodeDelay = 900 + Math.random() * 600;
+          setTimeout(() => {
+            if (g !== generation) return;
+            if (s.state !== 'armed') { scheduleNextScan(); return; }
+            startRecording(s);
+            scheduleNextScan();
+
+            const recDuration = 5000 + Math.random() * 5000;
+            setTimeout(() => {
+              if (g !== generation || s.state !== 'recording') return;
+              flashChip(s.id, () => {
+                if (g !== generation || s.state !== 'recording') return;
                 stopRecording(s);
               });
             }, recDuration);
@@ -2441,7 +2592,44 @@
       }, pause);
     }
 
-    scheduleNextArm();
+    function resetDemo() {
+      generation++;
+      stations.forEach(s => {
+        s.state = 'idle';
+        s.code = '';
+        s.elapsed = 0;
+        s.armedCountdown = 0;
+        renderStation(s);
+      });
+      if (lastScanEl) lastScanEl.textContent = '\u00A0';
+      scheduleNextScan();
+    }
+
+    const modeButtons = Array.from(document.querySelectorAll('.ms-mode-btn'));
+    function setDemoMode(mode) {
+      if (mode !== 'qr' && mode !== 'scanner') return;
+      demoMode = mode;
+      modeButtons.forEach(btn => {
+        const active = btn.dataset.msMode === mode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      const hintQr = document.getElementById('ms-hint-qr');
+      const hintScanner = document.getElementById('ms-hint-scanner');
+      const betaNote = document.getElementById('ms-beta-note');
+      const armedLegend = document.getElementById('ms-legend-armed');
+      if (hintQr) hintQr.classList.toggle('hidden', mode !== 'qr');
+      if (hintScanner) hintScanner.classList.toggle('hidden', mode !== 'scanner');
+      if (betaNote) betaNote.classList.toggle('hidden', mode !== 'scanner');
+      if (armedLegend) armedLegend.classList.toggle('hidden', mode === 'scanner');
+      renderChips();
+      resetDemo();
+    }
+    modeButtons.forEach(btn => {
+      btn.addEventListener('click', () => setDemoMode(btn.dataset.msMode));
+    });
+
+    setDemoMode('scanner');
   })();
 </script>
 </body>

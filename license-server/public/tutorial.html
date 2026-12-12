@@ -572,8 +572,15 @@
           <div class="step-desc" data-i18n="s3.step7.desc">Scan QR Manual Scan untuk merekam tanpa resi, lalu scan lagi untuk berhenti. Jika ada lebih dari satu rekaman manual berjalan, scan QR stasiun yang ingin dihentikan.</div>
         </div>
       </div>
+      <div class="step">
+        <div class="step-num">8</div>
+        <div class="step-body">
+          <div class="step-title" data-i18n="s3.step8.title">Pasangkan Scanner (Opsional, Beta)</div>
+          <div class="step-desc" data-i18n="s3.step8.desc">Aktifkan <strong>Routing Scanner (Beta)</strong> di Pengaturan, lalu pasangkan scanner tiap stasiun dengan scan QR stasiun dua kali. Setelah dipasangkan, cukup scan resi — tanpa scan QR stasiun. Scanner harus tetap di port USB yang sama. Fitur ini belum tersedia di mode Multi-Window.</div>
+        </div>
+      </div>
     </div>
-    <div class="tip"><strong data-i18n="tip.label">Tips:</strong> <span data-i18n="s3.tip">Jika scanner di meja berbeda, scan QR stasiun terlebih dahulu sebelum scan barcode resi — ini memberitahu aplikasi stasiun mana yang akan direkam.</span></div>
+    <div class="tip"><strong data-i18n="tip.label">Tips:</strong> <span data-i18n="s3.tip">Jika scanner di meja berbeda, scan QR stasiun terlebih dahulu sebelum scan barcode resi — ini memberitahu aplikasi stasiun mana yang akan direkam. Untuk berhenti, cukup scan ulang barcode resi tersebut. Dengan Routing Scanner (Beta), scanner yang sudah dipasangkan tidak perlu scan QR stasiun lagi.</span></div>
   </div>
 
   <!-- 4. Multi-Window -->
@@ -787,7 +794,9 @@
       's3.step6.desc':      'Scan barcode resi yang sama untuk menghentikan rekaman — tidak perlu scan QR stasiun. QR stasiun juga tetap bisa dipakai untuk berhenti. Stasiun kembali ke mode idle dan siap untuk packing berikutnya.',
       's3.step7.title':     'Kode Manual Scan',
       's3.step7.desc':      'Scan QR Manual Scan untuk merekam tanpa resi, lalu scan lagi untuk berhenti. Jika ada lebih dari satu rekaman manual berjalan, scan QR stasiun yang ingin dihentikan.',
-      's3.tip':             'Scan QR stasiun terlebih dahulu sebelum scan barcode resi — ini memberitahu aplikasi stasiun mana yang akan direkam. Untuk berhenti, cukup scan ulang barcode resi tersebut.',
+      's3.step8.title':     'Pasangkan Scanner (Opsional, Beta)',
+      's3.step8.desc':      'Aktifkan <strong>Routing Scanner (Beta)</strong> di Pengaturan, lalu pasangkan scanner tiap stasiun dengan scan QR stasiun dua kali. Setelah dipasangkan, cukup scan resi — tanpa scan QR stasiun. Scanner harus tetap di port USB yang sama. Fitur ini belum tersedia di mode Multi-Window.',
+      's3.tip':             'Scan QR stasiun terlebih dahulu sebelum scan barcode resi — ini memberitahu aplikasi stasiun mana yang akan direkam. Untuk berhenti, cukup scan ulang barcode resi tersebut. Dengan Routing Scanner (Beta), scanner yang sudah dipasangkan tidak perlu scan QR stasiun lagi.',
       's4.label':           '04',
       's4.title':           'Mode Multi-Window (Dashboard)',
       's4.intro':           'Untuk setup dengan monitor terpisah di setiap stasiun, aktifkan mode Multi-Window. Setiap stasiun akan membuka jendela sendiri.',
@@ -910,7 +919,9 @@
       's3.step6.desc':      'Scan the same shipping barcode to stop recording — no need to scan the station QR. The station QR still works as a stop scan too. The station returns to idle and is ready for the next package.',
       's3.step7.title':     'Manual Scan Code',
       's3.step7.desc':      'Scan the Manual Scan QR to record without a waybill, then scan it again to stop. If more than one manual recording is running, scan the QR of the station you want to stop.',
-      's3.tip':             'Always scan the station QR code before scanning a shipping barcode — this tells the app which station to record on. To stop, just scan the same shipping barcode again.',
+      's3.step8.title':     'Pair Scanners (Optional, Beta)',
+      's3.step8.desc':      'Enable <strong>Scanner Routing (Beta)</strong> in Settings, then pair each station\'s scanner by scanning its station QR twice. After pairing, just scan a waybill — no station QR needed. Keep each scanner in the same USB port. Not available in Multi-Window mode yet.',
+      's3.tip':             'Always scan the station QR code before scanning a shipping barcode — this tells the app which station to record on. To stop, just scan the same shipping barcode again. With Scanner Routing (Beta), a paired scanner skips the station QR entirely.',
       's4.label':           '04',
       's4.title':           'Multi-Window Mode (Dashboard)',
       's4.intro':           'For setups with a separate monitor at each station, enable Multi-Window mode. Each station opens its own window that can be moved to its own monitor.',
