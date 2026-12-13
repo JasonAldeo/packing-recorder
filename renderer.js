@@ -6,6 +6,22 @@ const MANUAL_SCAN_CODE = 'MANUALSCAN';
 const STATION_QR_PREFIX = 'STATION:';
 const DEFAULT_ARMED_TIMEOUT_MS = 15000;
 const MAX_STATIONS = 6;
+
+// Station/manual codes are fixed control codes, so accept any case: some
+// scanners (notably 1D Code 128) can emit them lowercased because of Caps Lock
+// or a case-conversion setting. Waybill codes must stay case-sensitive.
+function parseStationQrCode(code) {
+  if (typeof code !== 'string') return null;
+  const match = code.trim().match(/^STATION:(\d{1,2})$/i);
+  if (!match) return null;
+  const num = parseInt(match[1], 10);
+  if (!num || num < 1 || num > MAX_STATIONS) return null;
+  return 'station' + num;
+}
+
+function isManualScanCode(code) {
+  return typeof code === 'string' && code.trim().toUpperCase() === MANUAL_SCAN_CODE;
+}
 const BARCODE_IDLE_RESET_MS = 1500;
 const MIN_BARCODE_LENGTH = 4;
 // A scanner often fires the same code twice in quick succession (trigger held a
@@ -1269,7 +1285,7 @@ async function handlePairingScan(device, code) {
   if (!target) return;
 
   const num = target.replace('station', '');
-  const expected = STATION_QR_PREFIX + num;
+  const scannedSid = parseStationQrCode(code);
 
   if (!device || device === '(unknown device)') {
     if (scannerPairStatus) scannerPairStatus.textContent = t('scanner.unknownDevice');
@@ -1279,7 +1295,7 @@ async function handlePairingScan(device, code) {
   // First scan: remember the device. Second scan from the SAME device confirms
   // that its path is stable enough to pair.
   if (scannerPairingStage === 0) {
-    if (code !== expected) {
+    if (scannedSid !== target) {
       if (scannerPairStatus) scannerPairStatus.textContent = t('scanner.wrongCode', code, num);
       return;
     }
@@ -1290,7 +1306,7 @@ async function handlePairingScan(device, code) {
     return;
   }
 
-  if (code !== expected) {
+  if (scannedSid !== target) {
     scannerPairingStage = 0;
     scannerPairingDevice = '';
     scannerPairingFirstAt = 0;
@@ -1368,7 +1384,7 @@ function handleScannerScan(payload) {
   }
 
   // Station QR codes keep their global meaning (arm / cancel / stop).
-  if (code.startsWith(STATION_QR_PREFIX)) {
+  if (parseStationQrCode(code)) {
     routeBarcode(code);
     return;
   }
@@ -1924,15 +1940,15 @@ function routeBarcode(code) {
     return;
   }
 
-  // Station QR code
-  if (code.startsWith(STATION_QR_PREFIX)) {
-    const sid = 'station' + code.slice(STATION_QR_PREFIX.length);
-    handleStationQR(sid);
+  // Station QR code (case-insensitive: some scanners lowercase the code)
+  const stationSid = parseStationQrCode(code);
+  if (stationSid) {
+    handleStationQR(stationSid);
     return;
   }
 
   // MANUALSCAN: deliver to any armed station
-  if (code === MANUAL_SCAN_CODE) {
+  if (isManualScanCode(code)) {
     const armed = getArmedStation();
     if (armed) {
       handleCodeForStation(armed.id, MANUAL_SCAN_CODE);
@@ -2133,6 +2149,8 @@ async function handleCodeForStation(sid, code) {
   // In multi-window mode the dashboard has no camera stream for station windows.
   // It manages state only and delegates actual recording to the station window via IPC.
   const delegated = appSettings.multiWindow && !stationWindowId;
+
+  if (isManualScanCode(code)) code = MANUAL_SCAN_CODE;
 
   if (code === MANUAL_SCAN_CODE) {
     if (!st.currentShippingCode) {
