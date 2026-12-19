@@ -6,6 +6,10 @@ const MANUAL_SCAN_CODE = 'MANUALSCAN';
 const STATION_QR_PREFIX = 'STATION:';
 const DEFAULT_ARMED_TIMEOUT_MS = 15000;
 const MAX_STATIONS = 6;
+// Slow-waking USB cameras (cold boot / selective suspend) can take well over
+// 5s to start. Keep the request pending after the timeout so a late stream can
+// still be adopted instead of discarding a camera that was just slow.
+const CAMERA_OPEN_TIMEOUT_MS = 15000;
 
 // Station/manual codes are fixed control codes, so accept any case: some
 // scanners (notably 1D Code 128) can emit them lowercased because of Caps Lock
@@ -645,6 +649,14 @@ function cameraFailureKind(err) {
   return 'generic';
 }
 
+/** Compact error description for app.log diagnostics. */
+function cameraErrInfo(err) {
+  if (!err) return 'unknown error';
+  const name = err.name || 'Error';
+  const constraint = err.constraint ? `/${err.constraint}` : '';
+  return `${name}${constraint}: ${err.message || ''}`.trim();
+}
+
 async function initStationCamera(sid) {
   const st = stations.get(sid);
   if (!st) return;
@@ -652,28 +664,33 @@ async function initStationCamera(sid) {
   const videoEl = st.elements.video;
   const cameraError = st.elements.cameraError;
 
-  // Race getUserMedia against a 5s timeout so a missing or unresponsive camera
-  // never hangs the startup sequence indefinitely. If the request resolves after
-  // the timeout, stop its tracks immediately so no hidden stream stays open.
-  function getUserMediaWithTimeout(constraints, ms = 5000) {
-    let timedOut = false;
-    const request = navigator.mediaDevices.getUserMedia(constraints);
-    request.then((s) => {
-      if (timedOut) s.getTracks().forEach(tr => tr.stop());
-    }).catch(() => {});
-    return Promise.race([
-      request,
-      new Promise((_, reject) =>
-        setTimeout(() => { timedOut = true; reject(new Error('Camera timeout')); }, ms)
-      ),
-    ]);
+  // Each init gets a generation number. Late-resolving getUserMedia calls from
+  // an older generation (retry, settings change, test mode) are stopped instead
+  // of overwriting the current stream.
+  st.cameraInitSeq = (st.cameraInitSeq || 0) + 1;
+  const seq = st.cameraInitSeq;
+  const isCurrent = () => stations.get(sid) === st && st.cameraInitSeq === seq;
+  const startedAt = Date.now();
+
+  function stopStreamTracks(stream) {
+    try { stream.getTracks().forEach(tr => tr.stop()); } catch (_) {}
   }
+
+  // Release any previous stream before acquiring the new one.
+  if (st.stream) {
+    stopStreamTracks(st.stream);
+    st.stream = null;
+  }
+  if (videoEl) videoEl.srcObject = null;
 
   // Resolve the camera this station should use. An explicitly assigned camera
   // is honoured strictly — see the no-fallback rule below.
   const configuredId = st.cameraDeviceId || null;
   const camId = configuredId || appSettings.defaultCameraDeviceId || null;
   const resStr = st.cameraResolution || appSettings.defaultResolution || null;
+  const audioWanted = !!appSettings.recordAudio;
+  const cameraLabel = camId ? cameraDisplayLabel(camId) : '(system default)';
+  const camDesc = `${configuredId ? 'assigned' : 'default'} camera ${JSON.stringify(camId)}${cameraLabel && cameraLabel !== camId ? ` "${cameraLabel}"` : ''}${resStr ? ` @ ${resStr}` : ''}`;
 
   function buildVideoConstraint(includeResolution) {
     const vc = {};
@@ -690,10 +707,33 @@ async function initStationCamera(sid) {
     return Object.keys(vc).length > 0 ? vc : true;
   }
 
-  function showCameraError(message) {
+  function buildConstraints(includeResolution, includeAudio) {
+    return {
+      video: buildVideoConstraint(includeResolution),
+      audio: !!includeAudio
+    };
+  }
+
+  function showCameraError(message, opts = {}) {
     if (videoEl) videoEl.srcObject = null;
     if (cameraError) {
-      cameraError.textContent = message;
+      cameraError.textContent = '';
+      const textEl = document.createElement('span');
+      textEl.className = 'camera-error-text';
+      textEl.textContent = message;
+      cameraError.appendChild(textEl);
+      if (opts.retryable !== false) {
+        const retryBtn = document.createElement('button');
+        retryBtn.type = 'button';
+        retryBtn.className = 'camera-retry-btn';
+        retryBtn.textContent = t('status.cameraRetry');
+        retryBtn.addEventListener('click', () => {
+          retryBtn.disabled = true;
+          logClient(`[camera] ${sid}: retry requested by operator`);
+          initStationCamera(sid);
+        });
+        cameraError.appendChild(retryBtn);
+      }
       cameraError.classList.remove('hidden');
     }
     setStationStatus(sid, 'idle');
@@ -710,59 +750,179 @@ async function initStationCamera(sid) {
     );
     if (ownerCfg) {
       const ownerLabel = ownerCfg.label || ownerCfg.id;
-      console.warn(`[camera] ${sid}: same camera already assigned to ${ownerCfg.id}`);
-      showCameraError(t('status.cameraDuplicate', ownerLabel));
+      logClient(`[camera] ${sid}: same camera ${JSON.stringify(configuredId)} already assigned to ${ownerCfg.id}`);
+      showCameraError(t('status.cameraDuplicate', ownerLabel), { retryable: false });
       return;
     }
   }
 
-  const audio = !!appSettings.recordAudio;
-  let lastErr = null;
-  let stream = null;
+  logClient(`[camera] ${sid}: open ${camDesc}, audio=${audioWanted ? 'on' : 'off'}, timeout=${CAMERA_OPEN_TIMEOUT_MS / 1000}s`);
 
-  try {
-    stream = await getUserMediaWithTimeout({
-      video: buildVideoConstraint(true),
-      audio
-    });
-  } catch (err) {
-    lastErr = err;
-    // Relax ONLY the resolution and keep the SAME camera. Never fall back to
-    // the system default camera here: with several stations that silently
-    // shows one camera's feed in two cards (the duplicated-camera bug).
-    // A missing deviceId cannot be fixed by dropping the resolution.
-    if (resStr && cameraFailureKind(err) !== 'notFound') {
-      try {
-        stream = await getUserMediaWithTimeout({
-          video: buildVideoConstraint(false),
-          audio
-        });
-        console.warn(`[camera] ${sid}: resolution ${resStr} unavailable, using camera default`);
-      } catch (err2) {
-        lastErr = err2;
-      }
+  function launchRequest(constraints, tag, noAudio) {
+    const req = {
+      tag,
+      noAudio: !!noAudio,
+      startedAt: Date.now(),
+      promise: null,
+      lateWatched: false
+    };
+    try {
+      req.promise = navigator.mediaDevices.getUserMedia(constraints);
+    } catch (err) {
+      req.promise = Promise.reject(err);
     }
+    return req;
   }
 
-  if (!stream) {
-    const kind = cameraFailureKind(lastErr);
-    const msg = kind === 'notFound'   ? t('status.cameraNotFound')
-              : kind === 'busy'       ? t('status.cameraBusy')
+  function adoptStream(stream, req, opts = {}) {
+    if (!isCurrent() || st.stream) {
+      stopStreamTracks(stream);
+      const reason = !isCurrent() ? 'superseded' : 'station already has a stream';
+      logClient(`[camera] ${sid}: ${req.tag} stream ignored (${reason}) after ${Date.now() - req.startedAt}ms`);
+      return false;
+    }
+    st.stream = stream;
+    if (videoEl) {
+      videoEl.srcObject = stream;
+      videoEl.muted = true; // always mute preview — audio goes to recording only, not speakers
+    }
+    if (cameraError) {
+      cameraError.classList.add('hidden');
+      cameraError.textContent = '';
+    }
+    const elapsed = Date.now() - req.startedAt;
+    logClient(`[camera] ${sid}: opened ${req.tag}${opts.late ? ' (late)' : ''} in ${elapsed}ms (audioTracks=${stream.getAudioTracks().length})`);
+    if (req.noAudio && audioWanted) {
+      logClient(`[camera] ${sid}: microphone unavailable — recording without audio`);
+      showGlobalWarning(t('status.cameraAudioUnavailable'));
+    }
+    return true;
+  }
+
+  // Leave a timed-out request running and adopt its stream if it resolves later
+  // while this attempt is still the active one. Covers slow-waking USB cameras
+  // (cold boot, selective suspend, power-saving webcams).
+  function watchLateResolution(req) {
+    if (req.lateWatched) return;
+    req.lateWatched = true;
+    req.promise.then(stream => {
+      if (!isCurrent() || st.stream) {
+        stopStreamTracks(stream);
+        logClient(`[camera] ${sid}: late ${req.tag} stream resolved after ${Date.now() - req.startedAt}ms but was no longer needed — closed`);
+        return;
+      }
+      adoptStream(stream, req, { late: true });
+    }, err => {
+      logClient(`[camera] ${sid}: ${req.tag} rejected after timeout (${Date.now() - req.startedAt}ms): ${cameraErrInfo(err)}`);
+    });
+  }
+
+  function waitOutcome(req, timeoutMs = CAMERA_OPEN_TIMEOUT_MS) {
+    return new Promise(resolve => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        logClient(`[camera] ${sid}: ${req.tag} timed out after ${timeoutMs}ms — keeping request pending for late recovery`);
+        watchLateResolution(req);
+        resolve({ status: 'timeout' });
+      }, timeoutMs);
+      req.promise.then(stream => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ status: 'ok', stream });
+      }, err => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        logClient(`[camera] ${sid}: ${req.tag} failed in ${Date.now() - req.startedAt}ms: ${cameraErrInfo(err)}`);
+        resolve({ status: 'error', err });
+      });
+    });
+  }
+
+  function showFailure(err, isTimeout) {
+    if (!isCurrent() || st.stream) return;
+    const kind = isTimeout ? 'timeout' : cameraFailureKind(err);
+    const timeoutSecs = Math.round(CAMERA_OPEN_TIMEOUT_MS / 1000);
+    const msg = kind === 'timeout' ? t('status.cameraTimeout', timeoutSecs)
+              : kind === 'notFound' ? t('status.cameraNotFound')
+              : kind === 'busy' ? t('status.cameraBusy')
               : kind === 'resolution' ? t('status.resolutionNotSupported')
-              : t('status.cameraError', (lastErr && lastErr.message) || '');
-    console.warn(`[camera] ${sid}: failed to open ${configuredId ? 'assigned' : 'default'} camera (${lastErr && lastErr.name}/${(lastErr && lastErr.constraint) || ''})`);
+              : t('status.cameraError', (err && (err.message || err.name)) || '');
+    const reason = isTimeout ? `timeout after ${timeoutSecs}s` : cameraErrInfo(err);
+    logClient(`[camera] ${sid}: FAILED to open ${camDesc} (audio=${audioWanted ? 'on' : 'off'}, elapsed=${Date.now() - startedAt}ms): ${reason}`);
     showCameraError(msg);
     // Grid/dashboard have no room for a long error, so flash a banner as well.
     if (configuredId) showGlobalWarning(t('status.cameraStationUnavailable', st.label));
-    return;
   }
 
-  st.stream = stream;
-  if (videoEl) {
-    videoEl.srcObject = stream;
-    videoEl.muted = true; // always mute preview — audio goes to recording only, not speakers
+  async function attemptOnce(useAudio, relaxed) {
+    const resLabel = resStr ? (relaxed ? ` (default res, not ${resStr})` : ` (${resStr})`) : '';
+    const tag = `${useAudio ? 'video+audio' : 'video-only'}${resLabel}`;
+    const req = launchRequest(buildConstraints(!relaxed, useAudio), tag, !useAudio);
+    const out = await waitOutcome(req);
+    if (!isCurrent()) {
+      if (out.status === 'ok') stopStreamTracks(out.stream);
+      return null;
+    }
+    if (out.status === 'ok') {
+      adoptStream(out.stream, req);
+      return { done: true };
+    }
+    return out;
   }
-  if (cameraError) cameraError.classList.add('hidden');
+
+  async function runCameraFlow(useAudio, relaxed, background) {
+    let lastErr = null;
+    for (let step = 0; step < 4; step++) {
+      const out = await attemptOnce(useAudio, relaxed);
+      if (!isCurrent() || st.stream) return;
+      if (!out) return;
+      if (out.done) return;
+      if (out.status === 'timeout') {
+        if (background) return; // timeout message is already shown; leave it pending
+        showFailure(null, true);
+        if (useAudio) {
+          // The microphone may be the part that hangs. Keep the combined request
+          // as a late candidate and try video-only in the background.
+          logClient(`[camera] ${sid}: trying video-only fallback in background`);
+          runCameraFlow(false, relaxed, true).catch(err => {
+            logClient(`[camera] ${sid}: video-only fallback error: ${cameraErrInfo(err)}`);
+          });
+        }
+        return;
+      }
+      lastErr = out.err;
+      const kind = cameraFailureKind(lastErr);
+      // Relax only the resolution for real constraint/bandwidth failures; never
+      // fire a second request just because the first timed out.
+      if (resStr && !relaxed && (kind === 'resolution' || kind === 'busy')) {
+        logClient(`[camera] ${sid}: retrying with camera default resolution (${kind})`);
+        relaxed = true;
+        continue;
+      }
+      // If audio was requested, try again video-only before giving up on the camera.
+      if (useAudio) {
+        logClient(`[camera] ${sid}: retrying video-only without microphone (${cameraErrInfo(lastErr)})`);
+        useAudio = false;
+        continue;
+      }
+      break;
+    }
+    if (!isCurrent() || st.stream) return;
+    if (background) {
+      // Keep the timeout message as the primary error; the background
+      // video-only attempt may have failed only because the timed-out request
+      // still holds the device. Log the real reason for support.
+      logClient(`[camera] ${sid}: background video-only fallback failed: ${cameraErrInfo(lastErr)}`);
+      return;
+    }
+    showFailure(lastErr, false);
+  }
+
+  await runCameraFlow(audioWanted, false, false);
 }
 
 // ─── Camera re-init helper ────────────────────────────────────────────────────
@@ -772,6 +932,9 @@ async function initStationCamera(sid) {
 async function reinitStationCameras() {
   for (const [sid, st] of stations) {
     if (!st.elements || !st.elements.video) continue;
+    // Invalidate any pending getUserMedia from the previous attempt so a late
+    // stream cannot overwrite the result of this re-init.
+    st.cameraInitSeq = (st.cameraInitSeq || 0) + 1;
     // Release old stream from video element first
     st.elements.video.srcObject = null;
     if (st.stream) {
@@ -3844,10 +4007,16 @@ if (voiceTestBtn) {
 }
 
 async function applyTestMode(enabled) {
-  stations.forEach((st, sid) => {
+  stations.forEach((st) => {
+    // Cancel any in-flight / late-adopting real camera request before switching.
+    st.cameraInitSeq = (st.cameraInitSeq || 0) + 1;
     if (st.stream) {
       st.stream.getTracks().forEach(tr => tr.stop());
       st.stream = null;
+    }
+    if (st.elements && st.elements.cameraError) {
+      st.elements.cameraError.classList.add('hidden');
+      st.elements.cameraError.textContent = '';
     }
   });
 

@@ -129,6 +129,9 @@
 
     // Status messages (dynamic)
     'status.cameraError': (msg) => `Camera error: ${msg}. Please allow camera access or enable Test Mode in Settings.`,
+    'status.cameraTimeout': (secs) => `Camera did not respond within ${secs} seconds. Check its USB cable and port, close other camera apps, then click Retry camera.`,
+    'status.cameraRetry': 'Retry camera',
+    'status.cameraAudioUnavailable': 'Microphone unavailable \u2014 recording without audio. Check Record Audio / microphone in Settings.',
     'status.cameraUnavailable': (code) => `Camera not available. Cannot record for: ${code}`,
     'status.cameraNotFound': 'Assigned camera not found. Reconnect it and select it again in Settings.',
     'status.cameraBusy': 'Camera is busy or USB bandwidth is full. Lower the resolution in Settings or move cameras to another USB port.',
@@ -477,6 +480,9 @@
 
     // Status messages (dynamic)
     'status.cameraError': (msg) => `Kesalahan kamera: ${msg}. Izinkan akses kamera atau aktifkan Mode Uji di Pengaturan.`,
+    'status.cameraTimeout': (secs) => `Kamera tidak merespons dalam ${secs} detik. Periksa kabel dan port USB, tutup aplikasi kamera lain, lalu klik Coba Lagi.`,
+    'status.cameraRetry': 'Coba Lagi',
+    'status.cameraAudioUnavailable': 'Mikrofon tidak tersedia \u2014 merekam tanpa audio. Periksa Rekam Audio / mikrofon di Pengaturan.',
     'status.cameraUnavailable': (code) => `Kamera tidak tersedia. Tidak dapat merekam untuk: ${code}`,
     'status.cameraNotFound': 'Kamera yang ditentukan tidak ditemukan. Sambungkan kembali lalu pilih ulang di Pengaturan.',
     'status.cameraBusy': 'Kamera sedang dipakai atau bandwidth USB penuh. Turunkan resolusi di Pengaturan atau pindahkan kamera ke port USB lain.',
